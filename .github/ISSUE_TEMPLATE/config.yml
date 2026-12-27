@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/mashkovd/streamline-mcp-ext/security/advisories/new
+    about: Report it privately, never as a public issue.
+  - name: A problem of Streamline itself
+    url: https://github.com/DataHearth/streamline/issues
+    about: The server, its web UI and how it runs extensions.

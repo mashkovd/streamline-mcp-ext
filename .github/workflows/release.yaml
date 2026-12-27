@@ -1,0 +1,91 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+name: Release
+
+# Tags have a v prefix, as those of Streamline and its other extensions.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions: {}
+
+jobs:
+  # Anybody who may push a tag could otherwise release a commit that nobody has reviewed.
+  on-main:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag is on main
+        run: |
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main ||
+            { echo "::error::$GITHUB_REF_NAME is not on main (or main could not be read)"; exit 1; }
+
+  ci:
+    needs: on-main
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yaml
+
+  release:
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: guest/go.mod
+          cache: false
+      - name: Build twice, compare, checksum
+        run: sh tools/reproduce.sh
+      # Tag, version, changelog and REPOSITORY must agree, or this stops.
+      - name: Release notes
+        run: |
+          sh tools/release-notes.sh "$TAG" "$GITHUB_REPOSITORY" > notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+      # A draft is seen by nobody but the maintainers. It becomes public after the comparison.
+      - name: Draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "::error::there is a release or a draft for $TAG already; delete a draft of an earlier run first"
+            exit 1
+          fi
+          kind=
+          case $TAG in *-*) kind=--prerelease ;; esac
+          gh release create "$TAG" mcp.wasm mcp.wasm.sha256 THIRD_PARTY_NOTICES \
+            --draft --title "$TAG" --notes-file notes.md --verify-tag $kind
+      - name: Check what was uploaded
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir uploaded
+          gh release download "$TAG" --dir uploaded
+          (cd uploaded && sha256sum --check mcp.wasm.sha256)
+          for f in mcp.wasm mcp.wasm.sha256 THIRD_PARTY_NOTICES; do cmp "$f" "uploaded/$f"; done
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          case $TAG in
+            *-*) gh release edit "$TAG" --draft=false --prerelease ;;
+            *) gh release edit "$TAG" --draft=false --latest ;;
+          esac

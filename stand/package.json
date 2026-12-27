@@ -1,0 +1,9 @@
+{
+  "private": true,
+  "description": "What the tests in this folder need from npm. Nothing of it is in mcp.wasm.",
+  "license": "GPL-3.0-or-later",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "playwright-core": "1.66.1"
+  }
+}

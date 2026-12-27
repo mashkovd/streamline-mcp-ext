@@ -1,0 +1,275 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Streamline moves on without us: look once a week whether its newest source still fits.
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  # The release workflow runs all of this first.
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  # The oldest release of Streamline that is supported.
+  OLDEST: v4.2.0
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: guest/go.mod
+          cache-dependency-path: guest/go.sum
+      # The scripts of the cards are tested in node.
+      - name: Set up node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Format
+        working-directory: guest
+        run: |
+          wrong=$(gofmt -l .)
+          [ -z "$wrong" ] || { echo "::error::gofmt: $wrong"; exit 1; }
+      - name: Vet
+        working-directory: guest
+        run: |
+          go vet ./...
+          GOOS=wasip1 GOARCH=wasm go vet ./...
+      - name: Test
+        working-directory: guest
+        run: go test ./...
+      - name: Workflows
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - name: Specs
+        env:
+          OPENSPEC_TELEMETRY: "0"
+        run: |
+          ls openspec/specs/*/spec.md
+          npx --yes --ignore-scripts @fission-ai/openspec@2.4.2 validate --all --strict --no-interactive
+      - name: The name of the repository is the same everywhere
+        run: sh tools/set-repository.sh --check
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: guest/go.mod
+          cache-dependency-path: guest/go.sum
+      - name: Build twice and compare
+        run: sh tools/reproduce.sh
+      - name: Keep the module for the other jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mcp.wasm
+          path: |
+            mcp.wasm
+            mcp.wasm.sha256
+          if-no-files-found: error
+
+  # The module inside a real Streamline: the oldest supported release and the newest one, each in a
+  # job of its own. One run takes about 25 minutes, besides building that Streamline.
+  stand:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        release: [oldest, newest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Checkout Streamline
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: DataHearth/streamline
+          path: streamline
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: guest/go.mod
+          cache-dependency-path: |
+            guest/go.sum
+            streamline/go.sum
+      - name: Take the module
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mcp.wasm
+      - name: Test in this release
+        env:
+          RELEASE: ${{ matrix.release }}
+          STAND_WASM: ${{ github.workspace }}/mcp.wasm
+          STAND_BUILDS: ${{ runner.temp }}/streamline-stand
+        run: |
+          tag=$OLDEST
+          if [ "$RELEASE" = newest ]; then
+            tag=$(git -C streamline tag -l 'v[0-9]*' --sort=-v:refname | grep -v -- - | head -n 1)
+            [ -n "$tag" ] || { echo "::error::no release of Streamline found"; exit 1; }
+          fi
+          echo "$RELEASE: $tag" >> "$GITHUB_STEP_SUMMARY"
+          sh stand/releases.sh streamline "$tag"
+
+  # The newest source of Streamline. It can break this job without any change here, so `ci-ok` does
+  # not wait for it, and a release does not run it. Red here means: look before Streamline's next release.
+  newest-source:
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Checkout Streamline
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: DataHearth/streamline
+          path: streamline
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: streamline/go.mod
+          cache-dependency-path: |
+            guest/go.sum
+            streamline/go.sum
+      - name: Take the module
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mcp.wasm
+      - name: Test in the newest source
+        env:
+          STAND_WASM: ${{ github.workspace }}/mcp.wasm
+          STAND_BUILDS: ${{ runner.temp }}/streamline-stand
+        run: sh stand/releases.sh streamline HEAD
+
+  # The cards and the consent page in Chromium, and the official TypeScript SDK, in the oldest and
+  # the newest release. This needs Streamline with its web interface, for the page on which a person signs in.
+  cards:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        release: [oldest, newest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Checkout Streamline
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: DataHearth/streamline
+          path: streamline
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Take this release
+        env:
+          RELEASE: ${{ matrix.release }}
+        run: |
+          tag=$OLDEST
+          if [ "$RELEASE" = newest ]; then
+            tag=$(git -C streamline tag -l 'v[0-9]*' --sort=-v:refname | grep -v -- - | head -n 1)
+            [ -n "$tag" ] || { echo "::error::no release of Streamline found"; exit 1; }
+          fi
+          echo "$RELEASE: $tag" >> "$GITHUB_STEP_SUMMARY"
+          git -C streamline checkout --detach "$tag"
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: guest/go.mod
+          cache-dependency-path: |
+            guest/go.sum
+            streamline/go.sum
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: streamline/package.json
+      - name: Set up node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Install Task
+        uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
+        with:
+          repo-token: ${{ github.token }}
+      - name: Take the module
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mcp.wasm
+      - name: Build Streamline with its web interface
+        run: |
+          (cd streamline && pnpm install --frozen-lockfile && task build:js build:css)
+          python3 -I stand/build-server.py streamline "$RUNNER_TEMP/server" HEAD
+      - name: Install Chromium and the SDK
+        working-directory: stand
+        run: |
+          npm ci
+          npx playwright-core install --with-deps chromium
+          echo "CHROMIUM=$(node -p "require('playwright-core').chromium.executablePath()")" >> "$GITHUB_ENV"
+      - name: Test the cards
+        env:
+          STAND_SERVER: ${{ runner.temp }}/server
+          STAND_WASM: ${{ github.workspace }}/mcp.wasm
+        run: |
+          mkdir "$RUNNER_TEMP/pictures"
+          node stand/browser.mjs "$RUNNER_TEMP/pictures"
+      - name: Test with the TypeScript SDK
+        env:
+          STAND_SERVER: ${{ runner.temp }}/server
+          STAND_WASM: ${{ github.workspace }}/mcp.wasm
+        run: |
+          node stand/client.mjs 404
+          node stand/client.mjs route
+      - name: Keep the pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pictures-${{ matrix.release }}
+          path: ${{ runner.temp }}/pictures
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # The one check that branch protection should require.
+  ci-ok:
+    if: always()
+    needs: [test, build, stand, cards]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do
+            [ "$r" = success ] || { echo "::error::a job ended $r"; exit 1; }
+          done

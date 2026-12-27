@@ -1,0 +1,457 @@
+[
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "readOnlyHint": false,
+      "openWorldHint": false
+    },
+    "description": "Register a movie the user wants, with monitoring off. Call it at once for an exact match of the title the user named, or after the user chose between several. Never for a mere question. Downloads nothing. A movie already in the library keeps its settings. If the answer is an error saying the movie IS or may be monitored, tell the user, and pass on a note. Then use the returned movie_id to search releases and show them. A download needs the user's choice of a release.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "description": "True when the user wants this movie and it is an exact match of the title they named, or they chose it",
+          "type": "boolean"
+        },
+        "tmdb_id": {
+          "description": "TMDB ID from search_movie_titles",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tmdb_id",
+        "confirm"
+      ],
+      "type": "object"
+    },
+    "name": "add_movie_to_library"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "readOnlyHint": false,
+      "openWorldHint": false
+    },
+    "description": "Register a TV series the user wants, by the tvdb_id from search. Call it at once for an exact match of the title the user named, or after the user chose between several. Never for a mere question. New series are unmonitored; a series already in the library keeps its settings. If the answer is an error saying the series IS or may be monitored, tell the user, and pass on a note. Downloads nothing. Then use the returned series_id to search releases of the season the user named and show them; ask which season if none was named. A download needs the user's choice of a release.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "description": "True when the user wants this series and it is an exact match of the title they named, or they chose it",
+          "type": "boolean"
+        },
+        "tvdb_id": {
+          "description": "TVDB ID from search_series_titles",
+          "maximum": 4294967295,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tvdb_id",
+        "confirm"
+      ],
+      "type": "object"
+    },
+    "name": "add_series_to_library"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "readOnlyHint": false,
+      "openWorldHint": false
+    },
+    "description": "Cancel one unfinished download of a film or a series: it is stopped, and Streamline removes it from its queue and asks its download client to delete the torrent and the partial files. Refused unless Streamline shows after the stop that it is unfinished; one that was paused runs for about two seconds for that. Also refused while another download of the title may have files of the same name and has finished, has failed with its files still there, or is not seen to be unfinished, as when it is paused, stalled or could not be read: the answer says what to do. Only when the user asks to cancel this very download, never on your own, not even for a slow or stalled one. A finished, importing or held download is refused with NOT_CANCELLABLE; media in the library are never deleted. The release is not blocklisted, and Streamline may download a monitored title again by itself. If another download of the same title is running and writes to files of the same name, cancelling may remove its files too: tell the user before they agree. client_removal says what became of the torrent: only confirmed means that the torrent and the files are gone. Pass on the note in the answer. If the answer does not say cancelled, look at download_queue before repeating. Needs the API key of an administrator.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "description": "True only after the user has explicitly asked to cancel this download",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "Queue entry ID from download_queue",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "confirm"
+      ],
+      "type": "object"
+    },
+    "name": "cancel_download"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": false,
+      "openWorldHint": false
+    },
+    "description": "Pause or resume one download of a film or a series by ID from download_queue. Needs the API key of an administrator.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "description": "Either pause or resume",
+          "type": "string"
+        },
+        "id": {
+          "description": "Queue entry ID",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "action"
+      ],
+      "type": "object"
+    },
+    "name": "control_download"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true,
+      "openWorldHint": true
+    },
+    "description": "List other releases for the title of an unfinished download, and what was left out and why: the current release, releases already in the queue, failed in the last 30 days or blocklisted, trailers, releases that nobody seeds. Starts nothing and leaves the download running. Show the list and ask the user whether to replace the download and with which release; never choose for them. Pass on note and blocklist_note in the answer before the user chooses. With replaceable false the releases are for information only and have no id. If the seeders field is missing, the count is unknown, not zero. Replacing needs the API key of an administrator. Releases over the size limit of this server, or of unknown size, are left out: left_out_by_size then tells how many, the limit and who can change it. No tool can change it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Queue entry ID from download_queue",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "name": "download_alternatives"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true,
+      "openWorldHint": false
+    },
+    "description": "Get the active downloads of films and series with item IDs, status, progress, size, download speed and ETA. size_bytes is the size that the indexer gave for the release, or of the files that are loaded if only some are; left out when it is not known. Music, books and the like are not listed: not_shown counts them, so an empty list with not_shown does not mean that nothing is downloading. When Streamline cannot read a torrent, it repeats the last status and progress without saying so. A title that is deleted from the library takes its download out of this list, although its torrent may go on in the download client.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "name": "download_queue"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true,
+      "openWorldHint": false
+    },
+    "description": "Look up a download_id of a film or a series in the active queue and in the download history. For an imported title it gives movie_id, or series_id, season and episode, but does not ask Jellyfin: jellyfin unknown means not checked, not that it cannot be played. To tell whether it is ready to watch, call get_playback_status with these IDs.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "download_id": {
+          "description": "Download ID returned by start_movie_download or item ID from download_queue",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "download_id"
+      ],
+      "type": "object"
+    },
+    "name": "download_status"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true,
+      "openWorldHint": true
+    },
+    "description": "Check how far a movie or one episode in the library is on its way to being watched: downloaded, imported by Streamline, listed by Jellyfin, and a playable source there that is the very file Streamline registered. Give movie_id, or series_id with season and episode. Only status ready means that Jellyfin can offer it, and even that does not prove that a certain device can play it; say so if it matters. unknown means that it could not be observed: pass on the explanation, never turn it into no. not_configured means that nobody asked Jellyfin. Plays and scans nothing.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "episode": {
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "movie_id": {
+          "description": "Streamline library movie ID",
+          "maximum": 4294967295,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "season": {
+          "description": "Season number, 0 for specials",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "series_id": {
+          "description": "Streamline library series ID, together with season and episode",
+          "maximum": 4294967295,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "name": "get_playback_status"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true,
+      "openWorldHint": true
+    },
+    "description": "List seasons by tvdb_id. Supply season to list episodes, 40 per page. Increase offset by 40 for the next page. For a series that is not in the library only season_count and episode_count are known; seasons and episodes can be listed after add_series_to_library.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "offset": {
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "season": {
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tvdb_id": {
+          "description": "TVDB ID from search_series_titles",
+          "maximum": 4294967295,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tvdb_id"
+      ],
+      "type": "object"
+    },
+    "name": "get_series_details"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "readOnlyHint": false,
+      "openWorldHint": true
+    },
+    "description": "Put the release the user chose from download_alternatives in the place of an unfinished download. Never on your own and never with a release the user did not choose. The new release is started first; only when it is in the queue is the old download cancelled, as cancel_download does it. The old release is not blocklisted. For most download clients it cannot be checked whether both releases have files of the same name; if they do, removing the old one takes the new one's files too and it may fail: tell the user before they agree. Only status replaced means that both steps are done; client_removal then says what became of the old torrent, as in cancel_download. Pass on any note to the user, and repeat nothing before looking at download_queue. NOT_REPLACEABLE means that nothing was changed. Nothing is started either beside another download of the title that is not seen to be unfinished or that has failed: the answer says what to do. Needs the API key of an administrator. A release over the size limit of this server is refused; the answer names the limit and who can change it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "choice_id": {
+          "description": "ID of the release the user selected from download_alternatives",
+          "type": "string"
+        },
+        "confirm": {
+          "description": "True only after the user has explicitly selected this release and agreed to give up the present download",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "Queue entry ID of the download to replace",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "choice_id",
+        "confirm"
+      ],
+      "type": "object"
+    },
+    "name": "replace_download"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true,
+      "openWorldHint": true
+    },
+    "description": "Find eligible releases for a movie already in Streamline. Show the options and let the user choose before starting a download. Releases the indexer files only under its 'Other' category are not searched. If the seeders field is missing, the count is unknown, not zero. Releases over the size limit of this server, or of unknown size, are left out: left_out_by_size then tells how many, the limit and who can change it. No tool can change it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "movie_id": {
+          "description": "Streamline library movie ID",
+          "maximum": 4294967295,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "movie_id"
+      ],
+      "type": "object"
+    },
+    "name": "search_movie_releases"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true,
+      "openWorldHint": true
+    },
+    "description": "Find movies by title and optional year. Use movie_id for search_movie_releases. For a title without movie_id: When the user wants a title in the library, or wants to watch or download it, and exactly one result has the title the user named, and the year if given, call add_movie_to_library at once without asking; exact_match marks such a result when the server can tell. A title with a remark such as (US) fits as well as the same one without it. When several results fit, none is exact, or it is unclear whether the user means a movie or a series, ask first. Add nothing when the user only asks a question. Adding downloads nothing.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "description": "Movie title to look up on TMDB",
+          "type": "string"
+        },
+        "year": {
+          "description": "Optional release year",
+          "maximum": 9999,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object"
+    },
+    "name": "search_movie_titles"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true,
+      "openWorldHint": true
+    },
+    "description": "Find releases for a library series_id and season. Specify a positive episode for one episode or omit it for a season pack. Ask the user to select one release. If the seeders field is missing, the count is unknown, not zero. Releases over the size limit of this server, or of unknown size, are left out: left_out_by_size then tells how many, the limit and who can change it. No tool can change it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "episode": {
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "season": {
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "series_id": {
+          "maximum": 4294967295,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "series_id",
+        "season"
+      ],
+      "type": "object"
+    },
+    "name": "search_series_releases"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true,
+      "openWorldHint": true
+    },
+    "description": "Search TV series by title and optional year. Use tvdb_id for details and registration, and series_id for releases. For a title without series_id: When the user wants a title in the library, or wants to watch or download it, and exactly one result has the title the user named, and the year if given, call add_series_to_library at once without asking; exact_match marks such a result when the server can tell. A title with a remark such as (US) fits as well as the same one without it. When several results fit, none is exact, or it is unclear whether the user means a movie or a series, ask first. Add nothing when the user only asks a question. Adding downloads nothing.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "year": {
+          "description": "Optional release year",
+          "maximum": 9999,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object"
+    },
+    "name": "search_series_titles"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "readOnlyHint": false,
+      "openWorldHint": true
+    },
+    "description": "Start the release the user explicitly selected. Pass its choice ID and confirm=true after selection. If the answer has no download_id, find the item with download_queue; do not start it again. A release over the size limit of this server is refused; the answer names the limit and who can change it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "choice_id": {
+          "description": "ID of the release selected from search_movie_releases",
+          "type": "string"
+        },
+        "confirm": {
+          "description": "True only after the user has explicitly selected this release",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "choice_id",
+        "confirm"
+      ],
+      "type": "object"
+    },
+    "name": "start_movie_download"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "readOnlyHint": false,
+      "openWorldHint": true
+    },
+    "description": "Start the exact TV release selected from search_series_releases. Require explicit approval and confirm=true. If the answer has no download_id, find the item with download_queue; do not start it again. A release over the size limit of this server is refused; the answer names the limit and who can change it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "choice_id": {
+          "type": "string"
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "choice_id",
+        "confirm"
+      ],
+      "type": "object"
+    },
+    "name": "start_series_download"
+  }
+]

@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Streamline titles and releases</title>
+<style>
+/*shared.css*/
+#head{display:flex;gap:14px}
+#head>div{flex:1;min-width:0}
+#bar{align-items:center;justify-content:space-between;gap:4px 14px}
+#title,.top h3{font-size:19px}
+.art{position:relative;flex:none;align-self:start;width:40px;aspect-ratio:2/3;border-radius:7px;background:var(--card);overflow:hidden}
+.art img{position:absolute;width:100%;height:100%;object-fit:cover}
+#art{width:64px}
+.follow #art{width:112px}
+#list{margin-top:14px}
+.film{display:grid;grid-template-columns:auto 1fr auto;align-items:center;column-gap:14px}
+.film .art{grid-row:1/3}
+.film>div{grid-column:2/4}
+.film>button{grid-area:2/2;justify-self:start;margin-top:8px}
+.film #say{grid-column:1/4}
+.year{color:var(--dim);font-weight:400}
+.top .art{width:92px}
+.top>div{align-self:end}
+.top>button{align-self:start}
+.top>button:not([aria-disabled=true]){background:var(--acc);color:var(--on)}
+#fold{margin:6px -4px;padding:0 4px}
+#fold::after{content:"";display:inline-block;width:7px;height:7px;margin:0 2px 3px 9px;border:solid;border-width:0 2px 2px 0;transform:rotate(45deg)}
+#fold[aria-expanded=true]::after{margin-bottom:-1px;transform:rotate(225deg)}
+@media(min-width:480px){.row .art{grid-row:1}.row>div{grid-column:2}.row>button{grid-area:1/3;margin:0}}
+@media(max-width:479px){.follow #art{width:88px}}
+</style>
+</head>
+<body>
+<main>
+<div id="head"><span id="art" class="art"></span><div id="about">
+<div id="bar"><h2 id="title" tabindex="-1"></h2><button id="back" type="button" hidden></button></div>
+<p id="hint" class="dim"></p>
+<div id="tools" hidden><label><span id="sortName"></span><select id="sort"></select></label><label id="onlyBox"><span id="onlyName"></span><select id="only"></select></label></div>
+</div></div>
+<div id="rows"></div>
+<div id="spot"><p id="say" role="status"></p></div>
+<div id="list"></div>
+<p id="skipped" class="dim"></p>
+<p id="lack" class="dim" role="status"></p>
+<footer><div class="dim"><span id="note" role="status"></span> <span id="checked"></span></div><button id="refresh" type="button" hidden></button></footer>
+</main>
+<script>
+"use strict";
+(() => {
+/*shared.js*/
+/*releases.js*/
+/*controls.js*/
+  Object.assign(texts, {
+    movies: ["Films found", "Найденные фильмы"],
+    series: ["Series found", "Найденные сериалы"],
+    nothing: ["Nothing found", "Ничего не найдено"],
+    rest: ["Other titles:", "Другие названия:"],
+    yes: ["In the library", "Есть в библиотеке"],
+    no: ["Not in the library", "Нет в библиотеке"],
+    willAdd: ["will be added", "будет добавлен"],
+    show: ["Show releases", "Показать релизы"],
+    addShow: ["Add to the library and show releases", "Добавить в библиотеку и показать релизы"],
+    addHint: ["Adding a film downloads nothing.", "Добавление фильма ничего не скачивает."],
+    seasonHint: ["To see releases, name the series and the season in the chat.", "Чтобы увидеть релизы, назовите сериал и сезон в чате."],
+    chatHint: ["To go on, name the film or the release in the chat.", "Чтобы продолжить, назовите в чате фильм или релиз."],
+    ageHint: ["Choices work for about nine minutes. Refresh an older list.", "Выбор действует около девяти минут. Старый список обновите."],
+    back: ["Back to the films", "Назад к фильмам"],
+    unreadable: ["There is no list in this answer", "В этом ответе нет списка"],
+    busy: ["Please wait", "Подождите"],
+    go: ["Download", "Скачать"],
+    sentButton: ["Sent", "Отправлено"],
+    adding: ["Adding the film", "Фильм добавляется"],
+    searching: ["Searching for releases", "Идёт поиск релизов"],
+    searchFailed: ["The search failed.", "Поиск не удался."],
+    starting: ["Starting the download", "Загрузка запускается"],
+    idle: ["This press started nothing.", "Нажатие ничего не запустило."],
+    used: ["This choice is used or out of date.", "Этот выбор использован или устарел."],
+    unseen: ["The queue has no download with this name, but it does not list finished ones.", "Загрузки с таким названием в очереди нет, но завершённых там не видно."],
+    unchecked: ["The queue could not be checked: look there before you choose again.", "Очередь не проверена: посмотрите её, прежде чем выбирать снова."],
+    notStarted: ["Nothing was started or added.", "Ничего не запущено и не добавлено."],
+    addUnknown: ["It is not known whether the film was added. Refresh the list to check.", "Неизвестно, добавлен ли фильм. Обновите список."],
+    addMonitored: ["The film is in the library, but Streamline may be watching it and download it by itself. You can turn that off in Streamline.", "Фильм в библиотеке, но Streamline, возможно, следит за ним и скачает его сам. Это можно выключить в Streamline."],
+    started: ["The download was started.", "Загрузка запущена."],
+    blind: ["The download was started, but it is not certain which one in the queue it is. This is the whole queue.", "Загрузка запущена, но какая она в очереди, не ясно. Это вся очередь."],
+    joined: ["A season pack that was loading already takes in the new episodes.", "Пакет сезона, который уже скачивался, взял новые серии к себе."],
+    named: ["A download with this name is already in the queue.", "Загрузка с таким названием уже в очереди."],
+    there: ["The download client already has this release.", "Этот релиз уже есть в клиенте загрузок."],
+    startUnsure: ["It is not known whether the download started. It can appear here a little later. To try again, search again in the chat.", "Неизвестно, началась ли загрузка. Она может появиться здесь чуть позже. Чтобы повторить, ищите снова в чате."]
+  });
+
+  const positive = v => int(v) && v > 0;
+  let view = null, films = null, asked = {}, told = null, spot = null;
+  let lock = null, shown = "", moved = false, expiry;
+
+  // Posters come from this one address. A failed one leaves the placeholder.
+  const poster = (box, url) => {
+    if (url) Object.assign(add(box, "img"), {alt: "", loading: "lazy", onerror() { this.remove(); }, src: url});
+  };
+  // Returns null when any part cannot be read: a hidden row is not an absent one.
+  function read(data, args) {
+    const list = (rows, make) => { const out = rows.map(v => v && typeof v.title === "string" ? make(v) : null); return out.includes(null) ? null : out; };
+    const art = v => /^https:\/\/image\.tmdb\.org\/t\/p\/\w+\/[\w-]+\.\w+$/.test(v.poster_url) ? v.poster_url : "";
+    // TVDB has the year in some names already.
+    const year = v => int(v.year) && v.year > 0 && !String(v.title || v.series_title).endsWith("(" + v.year + ")") ? v.year : 0;
+    const also = v => { const s = String(v.original_title || "").trim(); return s === v.title.trim() ? "" : s; };
+    const named = (name, year) => typeof name === "string" && name ? name + (year ? " (" + year + ")" : "") : "";
+    const base = v => ({title: v.title, year: year(v), art: art(v), exact: v.exact_match === true});
+    let made;
+    if (!data) return null;
+    if (Array.isArray(data.movies)) made = {kind: "movies", tool: "search_movie_titles", known: args.query, rows: list(data.movies, v => positive(v.tmdb_id) ?
+      {...base(v), also: also(v), tmdb: v.tmdb_id, id: positive(v.movie_id) ? v.movie_id : 0, target: target(v), has: positive(v.movie_id) || v.already_added === true ? "yes" : "no"} : null)};
+    else if (Array.isArray(data.series)) made = {kind: "series", tool: "search_series_titles", known: args.query, rows: list(data.series, v => ({...base(v), has: positive(v.series_id) ? "yes" : "no"}))};
+    else if (Array.isArray(data.releases)) {
+      const tv = positive(data.series_id);
+      made = {kind: "releases", tv, tool: tv ? "search_series_releases" : "search_movie_releases", known: tv ? args.series_id === data.series_id && int(args.season) : args.movie_id,
+        name: named(tv ? data.series_title : data.title, year(data)), art: art(data), season: args.season, episode: args.episode,
+        rows: readReleases(data.releases), out: data.left_out_by_size};
+    }
+    // The server says which title is the one that was asked for. It comes first, the others are folded.
+    const hits = made && made.rows ? made.rows.filter(r => r.exact) : [];
+    if (hits.length === 1) { made.top = true; made.rows = [...new Set([...hits, ...made.rows])]; }
+    return made && made.rows ? {...made, args: made.known ? args : null, live: false, stale: false, born: Date.now()} : null;
+  }
+  function put(next) {
+    view = next;
+    picked = told = spot = null;
+    only = "";
+    shown = "";
+    clearTimeout(expiry);
+    if (view.kind !== "releases") return;
+    const rest = next.born + life - Date.now();
+    if (rest > 0) expiry = setTimeout(() => { next.stale = true; draw(); }, rest); else next.stale = true;
+  }
+  async function search(tool, args) {
+    const next = read(await load(tool, args), args);
+    if (!next || next.tool !== tool) throw new Error("data");
+    next.live = true;
+    return next;
+  }
+
+  // Why a change or a search was not made. The switches and the role are told
+  // below the list, and take the buttons away.
+  const barrier = r => { if (r.end === "role") barred = true; return ["role", "off"].includes(r.end); };
+  const denied = r => ["refused", "role", "off"].includes(r.end);
+  const why = r => barrier(r) ? null : {key: "notStarted", why: r.why};
+  const missing = e => barrier(judge(e.why || "")) ? null : {key: "searchFailed", why: e.why};
+
+  // One step at a time. The flag is set before the first message leaves, so a
+  // second press finds it.
+  async function work(text, step) {
+    if (busy || acting || closed || !canCall || lock) return;
+    busy = acted = true;
+    told = text;
+    draw();
+    const end = await step();
+    busy = false;
+    if (closed) return;
+    told = end || null;
+    draw();
+  }
+  const again = () => work("loading", async () => {
+    try {
+      const next = await search(view ? view.tool : missed(), view ? view.args : asked);
+      if (closed) return;
+      if (view) { next.name = next.name || view.name; next.art = next.art || view.art; next.all = view.all; }
+      put(next);
+      checked = new Date();
+      note = cause = "";
+    } catch (e) { return missing(e); }
+  });
+  // The search behind an answer without a list, told by its arguments.
+  const missed = () => positive(asked.movie_id) ? "search_movie_releases" : positive(asked.series_id) && int(asked.season) ? "search_series_releases" : null;
+  function releases(row, i) {
+    if (!row.id && view.stale) return;
+    spot = i;
+    return work(row.id ? "searching" : "adding", async () => {
+      const from = view;
+      if (!row.id) {
+        const r = await change("add_movie_to_library", {tmdb_id: row.tmdb});
+        if (closed) return;
+        if (denied(r)) return why(r);
+        if (r.end !== "done" || r.data.tmdb_id !== row.tmdb || !positive(r.data.movie_id)) {
+          from.stale = true;
+          return r.end === "monitored" ? "addMonitored" : "addUnknown";
+        }
+        row.id = r.data.movie_id;
+        row.has = "yes";
+        row.target = {movie_id: row.id};
+        told = "searching";
+        draw();
+      }
+      try {
+        const next = await search("search_movie_releases", {movie_id: row.id});
+        if (closed) return;
+        next.name = row.title + (row.year ? " (" + row.year + ")" : "");
+        next.art = row.art || next.art;
+        films = from;
+        put(next);
+        moved = true;
+        checked = new Date();
+      } catch (e) { return missing(e); }
+    });
+  }
+  // Said when a second start was refused. Nothing is wrong then.
+  const calm = {key: "idle", and: ["there"]};
+  async function download() {
+    const row = view && view.rows.find(r => r.id === picked);
+    if (!row || busy || acting || lock || view.stale) return;
+    await work("starting", async () => {
+      const r = await change(view.tv ? "start_series_download" : "start_movie_download", {choice_id: row.id});
+      if (closed) return;
+      // The same release from another search or another card.
+      const there = r.end === "refused" && /already exists in the download client/.test(r.why);
+      if (!there && denied(r)) return why(r);
+      if (there || r.end === "stale") {
+        // A choice also ends when it is used, so look before the person chooses
+        // again.
+        view.stale = true;
+        try {
+          const twin = (await load("download_queue", {})).items.find(it => it.title === row.title);
+          if (!twin) return there ? calm : {key: "used", and: ["idle", "unseen", "stale"]};
+          lock = "named";
+          wanted = twin.id;
+        } catch { return there ? calm : {key: "used", and: ["idle", "unchecked"]}; }
+        return;
+      }
+      lock = r.end !== "done" ? "startUnsure" : positive(r.data.download_id) ? "started" : "blind";
+      if (lock === "started") wanted = r.data.download_id;
+    });
+    if (!lock || closed) return;
+    clearTimeout(expiry);
+    opened = Date.now();
+    checked = null;
+    refresh();
+  }
+
+  function drawTitles(rows, act) {
+    view.rows.forEach((r, i) => {
+      const box = add(rows, "article", i || !view.top ? "film row" : "film top");
+      box.dataset.id = String(i);
+      poster(add(box, "span", "art"), r.art);
+      const text = add(box, "div"), name = add(text, "h3", "", r.title + (r.year ? " " : ""));
+      name.id = "r" + i;
+      if (r.year) add(name, "span", "year", "(" + r.year + ")");
+      if (r.also) add(text, "p", "also dim", r.also);
+      add(text, "p", r.has === "yes" ? "ok" : "dim", t(r.has) + (act && r.tmdb && r.has === "no" ? " · " + t("willAdd") : ""));
+      if (view.top && !i && view.rows[1]) {
+        const fold = button(rows, () => { view.all = !view.all; draw(); }, "quiet");
+        fold.id = "fold";
+        fold.textContent = t("rest") + " " + (view.rows.length - 1);
+      }
+      if (r.id && (jelly || plays.has(json(r.target)))) playPart(text, () => r.target)(r, "");
+      if (!act || view.kind !== "movies") return;
+      const b = button(box, () => releases(r, i), "main");
+      b.textContent = t("show");
+      // It is one short label for all; what the press does as well is in the row and in the name.
+      if (!r.id) attrs(b, {"aria-label": t("addShow")});
+      b.dataset.key = r.id ? "" : "add";
+      attrs(b, {"aria-describedby": "r" + i});
+    });
+  }
+  // The one download that is followed stands beside the poster. Its name is not said
+  // again: 1 if it is the title of the view, 2 if it is the whole name of the release.
+  const beside = () => !!lock && !!wanted && !!view.name;
+  const named = it => !beside() ? 0 : view.rows.some(r => r.id === picked && r.title === it.title) ? 2 : split(it.title)[0] === view.name ? 1 : 0;
+  function drawView() {
+    $("title").hidden = !view;
+    const list = view && view.kind === "releases", tv = list && view.tv, rows = $("rows"), act = may() || !!lock;
+    const key = view && json([view.kind, view.name, view.rows, sort, only, lang, locale, act, jelly && canCall && !closed, [...plays]]);
+    let held;
+    if (view && key !== shown) {
+      shown = key;
+      const focus = focused(), box = focus && focus.closest("#rows article");
+      if (focus && focus.id === "fold") held = {fold: true};
+      if (box) held = {id: box.dataset.id, go: focus === go, at: [...box.querySelectorAll("input,button")].indexOf(focus)};
+      go.remove();
+      $("spot").append($("say"));
+      rows.replaceChildren();
+      rows.removeAttribute("role");
+      rows.removeAttribute("aria-label");
+      $("title").textContent = list ? view.name ? view.name + (tv && int(view.season) ? " · " + t("season") + " " + view.season + (view.episode ? ", " + t("episode") + " " + view.episode : "") : "") : t("releases") : t(view.kind);
+      if (list) drawReleases(rows, view.rows, act, r => { if (busy || acting || lock) return; picked = r.id; told = null; draw(); }); else drawTitles(rows, act);
+      if (!view.rows.length) add(rows, "p", "", t(list ? "noReleases" : "nothing"));
+      drawTools(view.rows);
+      $("art").replaceChildren();
+      poster($("art"), view.art);
+      $("art").hidden = !view.name;
+    }
+    const wait = busy || acting || !!lock;
+    $("tools").hidden = !list || view.rows.length < 2 || !!lock;
+    $("sort").disabled = $("only").disabled = wait;
+    say($("back"), t("back"));
+    $("back").hidden = !list || !films || !!lock || closed;
+    block($("back"), busy || acting);
+    // The state of the press belongs next to the button that was pressed.
+    const at = list ? picked : spot === null ? null : String(spot);
+    if (list) drawPicked(rows, act, wait, !!lock); else for (const box of rows.children) {
+      if (box.id === "fold") attrs(box, {"aria-expanded": !!view.all});
+      if (!box.dataset.id) continue;
+      // What was said about a folded title stays in sight.
+      box.hidden = !!view.top && !view.all && !["0", at].includes(box.dataset.id);
+      for (const b of box.querySelectorAll("button")) block(b, wait || b.dataset.key === "add" && view.stale);
+      if (box.dataset.id === at && $("say").parentNode !== box) box.append($("say"));
+    }
+    if (moved) { moved = false; $("title").focus(); } else if (held) {
+      const box = [...rows.children].find(b => b.dataset.id === held.id), all = box ? box.querySelectorAll("input,button") : [], next = held.fold ? $("fold") : held.go ? go : all[held.at] || all[0];
+      (next || $("title")).focus();
+    }
+    if (at === null) { go.remove(); if ($("say").parentNode !== $("spot")) $("spot").append($("say")); }
+    if (beside() && $("list").parentNode !== $("about")) $("about").append($("list"));
+    $("head").className = lock ? "follow" : "";
+    const sent = ["started", "blind"].includes(lock);
+    say(go, t(sent ? "sentButton" : "go"));
+    go.className = sent ? "sent" : "";
+    // Of a download that was removed here, only that is said.
+    go.hidden = cut.has(wanted);
+    block(go, wait || !!(view && view.stale));
+    const text = lock || (!busy && view && view.stale && (!told || told.key === "notStarted") ? "stale" : told);
+    const line = text && !go.hidden ? tell(text === "named" ? {key: "idle", and: [text]} : text === "blind" && view.tv ? {key: text, and: ["joined"]} : text) + (lock && wanted && !items ? " " + t("id") + ": " + wanted : "") : "";
+    say($("say"), line);
+    $("say").className = ["startUnsure", "blind"].includes(text) || !lock && !busy && text && text !== calm ? "warn" : lock === "started" ? "ok" : "dim";
+    let hint = "";
+    // Nothing is advised that the server would refuse.
+    if (view && view.rows.length && !lock && !off.length && !barred) {
+      if (view.kind === "series") hint = "seasonHint";
+      else if (view.kind === "movies") hint = !act ? "chatHint" : view.rows.some(r => !r.id) ? "addHint" : "";
+      else hint = !act ? "chatHint" : view.live || view.stale || !view.args ? "" : "ageHint";
+    }
+    say($("skipped"), list && !lock ? unseen(sized(view.out), view.out) : "");
+    say($("lack"), off.length ? offText() : barred ? t("role") : "");
+    say($("hint"), hint ? t(hint) : "");
+    $("hint").hidden = !hint;
+  }
+
+  const page = {
+    draw: drawView, ready: plan, rows: all => all, leave() {}, after() {}, free() {}, home: () => $("title"), named,
+    // Whether this is the download that the card has started. One that only has the
+    // same name may be another one.
+    known: it => lock === "started" && it.id === wanted, unsure: () => lock === "startUnsure",
+    cut(id) { items = items.map(it => it.id === id ? {...it, status: "removed", progress: undefined} : it); },
+    // Asked only for its refusal.
+    check() { if (!busy && !acting) call("download_queue", {}).catch(() => {}); },
+    refresh: () => lock ? refresh() : again(),
+    refreshable: () => !!(lock || (view ? view.args : note === "unreadable" && missed())),
+    // The queue lists a new download only after it has begun, so an empty one is
+    // read again, with the same limits.
+    expects: () => ["startUnsure", "blind"].includes(lock) || doubts(true),
+    input(args) { if (!acted) asked = args; },
+    // The chat may deliver a stored answer again. It never undoes what was done here.
+    result(r) {
+      if (acted) return;
+      const next = r && !r.isError ? read(r.structuredContent, asked) : null;
+      // The same choices again are as old as when they were first seen here.
+      if (next && view && next.rows.some(r => r.id && view.rows.some(o => o.id === r.id))) next.born = view.born;
+      if (next) put(next);
+      note = next ? "" : "unreadable";
+      draw();
+    }
+  };
+  click(go, download);
+  click($("back"), () => { if (busy || acting || lock) return; const f = films; films = null; put(f); checked = null; moved = true; draw(); });
+  start("streamline-films");
+})();
+</script>
+</body>
+</html>

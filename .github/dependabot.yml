@@ -1,0 +1,13 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: monthly}
+    commit-message: {prefix: ci}
+    groups: {actions: {patterns: ["*"]}}
+  # Only for the tests.
+  - package-ecosystem: npm
+    directory: /stand
+    schedule: {interval: monthly}
+    commit-message: {prefix: test}
+    groups: {stand: {patterns: ["*"]}}

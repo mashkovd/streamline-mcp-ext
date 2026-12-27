@@ -1,0 +1,39 @@
+name: Bug report
+description: Something is broken
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did or asked, what you expected, what you got instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: "The version of the extension (Settings, Extensions) and `streamline --version`."
+      placeholder: 1.0.0 on Streamline 4.2.0
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: Client
+      description: Which chat or MCP client, and whether it signs in or sends an API key.
+      placeholder: Claude on the web, signed in
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: The entry of the extension
+      description: From the configuration file. Remove addresses you do not want to show. Never paste a key.
+      render: yaml
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Streamline's log around the request. Remove keys, tokens and private titles.
+      render: text

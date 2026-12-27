@@ -1,0 +1,14 @@
+[
+  {"name": "add_movie_to_library", "inputSchema": {"properties": {"confirm": {}, "tmdb_id": {}}, "required": ["tmdb_id", "confirm"]}},
+  {"name": "add_series_to_library", "inputSchema": {"properties": {"confirm": {}, "tmdb_tv_id": {}, "tvdb_id": {}}, "required": ["confirm"]}, "annotations": {"destructiveHint": false, "idempotentHint": false, "readOnlyHint": false}},
+  {"name": "control_download", "inputSchema": {"properties": {"action": {}, "id": {}}, "required": ["id", "action"]}, "annotations": {"destructiveHint": false, "idempotentHint": true, "readOnlyHint": false}},
+  {"name": "download_queue", "inputSchema": {"properties": {}, "required": []}, "annotations": {"idempotentHint": false, "readOnlyHint": true}},
+  {"name": "download_status", "inputSchema": {"properties": {"download_id": {}}, "required": ["download_id"]}, "annotations": {"idempotentHint": false, "readOnlyHint": true}},
+  {"name": "get_series_details", "inputSchema": {"properties": {"offset": {}, "season": {}, "tmdb_tv_id": {}}, "required": ["tmdb_tv_id"]}, "annotations": {"idempotentHint": false, "readOnlyHint": true}},
+  {"name": "search_movie_releases", "inputSchema": {"properties": {"movie_id": {}}, "required": ["movie_id"]}, "annotations": {"idempotentHint": false, "readOnlyHint": true}},
+  {"name": "search_movie_titles", "inputSchema": {"properties": {"query": {}, "year": {}}, "required": ["query"]}, "annotations": {"idempotentHint": false, "readOnlyHint": true}},
+  {"name": "search_series_releases", "inputSchema": {"properties": {"episode": {}, "season": {}, "series_id": {}}, "required": ["series_id", "season"]}, "annotations": {"idempotentHint": false, "readOnlyHint": true}},
+  {"name": "search_series_titles", "inputSchema": {"properties": {"query": {}, "year": {}}, "required": ["query"]}, "annotations": {"idempotentHint": false, "readOnlyHint": true}},
+  {"name": "start_movie_download", "inputSchema": {"properties": {"choice_id": {}, "confirm": {}}, "required": ["choice_id", "confirm"]}, "annotations": {"destructiveHint": false, "idempotentHint": false, "readOnlyHint": false}},
+  {"name": "start_series_download", "inputSchema": {"properties": {"choice_id": {}, "confirm": {}}, "required": ["choice_id", "confirm"]}, "annotations": {"destructiveHint": false, "idempotentHint": false, "readOnlyHint": false}}
+]

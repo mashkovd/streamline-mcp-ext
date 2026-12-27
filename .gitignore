@@ -1,0 +1,7 @@
+*.wasm
+*.wasm.sha256
+node_modules/
+__pycache__/
+/stand/tmp*
+/stand/*.log
+/notes.md

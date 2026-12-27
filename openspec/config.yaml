@@ -1,0 +1,59 @@
+schema: spec-driven
+
+# Given to every OpenSpec artifact. Only what is hard to see in the code belongs here:
+# how to build and to contribute is in README.md and CONTRIBUTING.md, how to use the
+# extension in docs/wiki/MCP.md, and why it is built so in docs/design.md.
+context: |
+  Purpose: an MCP server for a Streamline library (films, series, downloads), shipped as one
+  sandboxed WebAssembly module, mcp.wasm, that Streamline serves at /extensions/mcp. It uses
+  Streamline's public REST API with the key of whoever calls, and has no rights of its own.
+
+  Stack: Go for wasip1, with Go's standard library and the Streamline extension SDK (contract
+  version 2) and nothing else. The cards are HTML, CSS and plain JavaScript inside the module,
+  without a build step. The tests use node, Python 3 and Chromium.
+
+  Limits of the extension contract, which a design has to live with:
+  - Every request runs in a fresh instance. What must last is in the extension's own SQLite store.
+  - Streamline ends a request after 30 seconds, with HTTP 500 and no explanation.
+  - A request to another server has no time limit of its own and cannot be given up, so a silent
+    server costs the whole call. Ask nothing that the answer can do without.
+  - There is no stream and no background work, and waiting keeps a CPU core busy.
+  - Only servers under "hosts" can be reached, compared with their port.
+  - A page that the extension serves in the browser can hold neither a script nor a form.
+  - The SDK has no tagged release: go.mod pins a commit.
+
+  Conventions:
+  - "Could not read" is never "not there". A failed, partial or unreadable answer is an error or
+    "unknown", never an empty list, a zero or "no".
+  - A result that is not certain is told as not certain, and a change is never repeated by itself.
+  - A status of success proves a change only with the answer that Streamline really gives to it,
+    and a refusal counts only if it is Streamline's own.
+  - A new tool counts as one that makes changes until it is in the list of reading tools.
+  - Streamline 4.2.0 is the oldest supported release. A field that only newer source has needs
+    an answer for when it is missing.
+  - guest/main.go is the only file that needs WebAssembly. The rest is tested on the host.
+  - Texts are plain English, short, without emoji; those of the cards also exist in Russian.
+
+  Tests:
+  - guest/: go test ./... runs the logic against a fake Streamline and the cards in a script
+    engine. A test for a bug must fail without the fix.
+  - stand/releases.sh runs mcp.wasm in real builds of Streamline, the oldest supported release,
+    the newest one and the newest source. A field that only the source has passes in the source alone.
+  - stand/browser.mjs shows the cards and the consent page in Chromium.
+  - Behaviour in ChatGPT, Claude and a real Jellyfin is not covered by any of these: say so when
+    a change depends on it.
+
+rules:
+  proposal:
+    - Say whether it works on Streamline 4.2.0, and what is told there if it is less.
+    - Say whether anything new is stored, logged, returned to the chat or sent to another server.
+    - A change that Streamline has to make belongs in Streamline, not here.
+  specs:
+    - Describe what a client, a person or an administrator can observe, not functions or tables.
+    - Give each requirement a scenario for the failed or unclear case, if there is one.
+    - Never promise what only the model decides. Say what the server tells it, or refuses.
+  design:
+    - Count the requests to Streamline and other servers against the 30 seconds of a call.
+  tasks:
+    - Name the test that proves each new or changed scenario, in guest/ or in stand/.
+    - Include the guide (docs/wiki/MCP.md) and CHANGELOG.md when users notice the change.

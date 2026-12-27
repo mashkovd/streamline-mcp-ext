@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Streamline downloads</title>
+<style>
+/*shared.css*/
+#list{display:flex;flex-wrap:wrap;gap:0 24px}
+#list>*{flex:1 1 100%;min-width:0}
+#list>.half{flex-basis:260px}
+@media(min-width:580px){.half:first-child+.half{margin-top:0;padding-top:0;border-top:0}}
+#more{margin-top:14px}
+</style>
+</head>
+<body>
+<main>
+<div id="list" tabindex="-1"></div>
+<button id="more" type="button" hidden></button>
+<div id="shelf" hidden><section id="swap" aria-labelledby="swapName">
+<h3 id="swapName" tabindex="-1"></h3>
+<p id="hint" class="dim"></p>
+<div id="tools"><label><span id="sortName"></span><select id="sort"></select></label><label id="onlyBox"><span id="onlyName"></span><select id="only"></select></label></div>
+<div id="rows"></div>
+<div id="spot"><p id="say" role="status"></p></div>
+<p id="skipped" class="dim"></p>
+<div class="acts"><button id="again" type="button"></button><button id="close" type="button"></button></div>
+</section></div>
+<p id="lack" class="dim" role="status"></p>
+<footer><div class="dim"><span id="note" role="status"></span> <span id="checked"></span></div><button id="refresh" type="button" hidden></button></footer>
+</main>
+<script>
+"use strict";
+(() => {
+/*shared.js*/
+/*releases.js*/
+/*controls.js*/
+  Object.assign(texts, {
+    busy: ["Refreshing", "Обновляется"],
+    unreadable: ["No download data in this answer", "В этом ответе нет данных о загрузке"],
+    swap: ["Replace", "Заменить"],
+    close: ["Close", "Закрыть"],
+    searchAgain: ["Search again", "Искать снова"],
+    others: ["Show others:", "Показать ещё:"],
+    fewer: ["Show fewer", "Свернуть"],
+    swapName: ["Another release instead of", "Другой релиз вместо"],
+    swapHint: ["The new download starts first, then the current one is stopped and its client is told to delete what was downloaded so far.", "Сначала запустится новая загрузка, потом текущая остановится, и клиент получит команду удалить скачанное."],
+    go: ["Replace with this release", "Заменить на этот релиз"],
+    swapWarn: ["Streamline does not say which files the current download writes. If the other release has the same, they are removed too and the new download may fail.", "Streamline не сообщает, какие файлы пишет текущая загрузка. Если у другого релиза те же, удалятся и они, и новая загрузка может не удаться."],
+    swapOld: ["This version of Streamline does not say which releases are blocked, so one may be among these.", "Эта версия Streamline не сообщает, какие релизы заблокированы: здесь может быть и такой."],
+    finding: ["Searching for other releases", "Поиск других релизов"],
+    swapping: ["Starting the new download", "Новая загрузка запускается"],
+    noSwap: ["This download cannot be replaced now, nothing was changed.", "Заменить её сейчас нельзя, ничего не изменено."],
+    noList: ["The other releases could not be listed, nothing was changed. Try again.", "Другие релизы не получены, ничего не изменено. Попробуйте ещё раз."],
+    begun: ["The new download has started.", "Новая загрузка запущена."],
+    swapDone: ["+The previous one was removed from the queue.", "+Прежняя удалена из очереди."],
+    swapBoth: ["+The previous one was NOT removed. Both are here: remove the one you do not need.", "+Прежняя НЕ удалена. Здесь обе: удалите ненужную."],
+    swapUnsure: ["+It is not known whether the previous one was removed: look at both.", "+Неизвестно, удалена ли прежняя: проверьте обе."],
+    swapSettled: ["The new download is in the queue, the previous one is not.", "Новая загрузка в очереди, прежней там нет."],
+    swapLost: ["The new download failed, and the previous one is not in the queue.", "Новая загрузка не удалась, а прежней в очереди нет."],
+    swapGone: ["+The previous one had already left the queue: it ended, or was removed or replaced elsewhere. Check that two releases of this title are not running.", "+Прежняя уже ушла из очереди: завершилась, удалена или заменена не здесь. Проверьте, не идут ли два релиза сразу."],
+    swapBlind: ["+It is not certain which one in the queue it is. The previous one was NOT removed.", "+Какая она в очереди, точно не определено. Прежняя НЕ удалена."],
+    swapKept: ["The new download is not confirmed or has a problem. The previous one was kept.", "Новая загрузка не подтверждена или с проблемой. Прежняя оставлена."],
+    swapStart: ["It is not known whether the new download started. The previous one was not touched.", "Неизвестно, запустилась ли новая загрузка. Прежнюю не трогали."],
+    swapUnknown: ["It is not known whether the new download started or the previous one was removed. The whole queue is here.", "Неизвестно, запущена ли новая и удалена ли прежняя. Здесь вся очередь."],
+    named: ["A download with this name is already in the queue. Nothing was sent again.", "Загрузка с таким названием уже есть в очереди. Повтора не было."],
+    oldMark: ["Previous download", "Прежняя загрузка"],
+    newMark: ["New download", "Новая загрузка"],
+    skips: [["", "", "", "", "nobody is sharing", "trailers and samples", "naming another year", "", "others"], ["текущий релиз", "уже в очереди", "не удались за последние 30 дней", "в чёрном списке", "никто не раздаёт", "трейлеры и отрывки", "с другим годом в названии", "не подходят профилю качества", "другие"]]
+  });
+
+  const few = 5, settled = ["completed", "failed", "dismissed", "removed"];
+  let current = false, all = false, last = null;
+  // The two downloads of a replacement until the queue shows only the new one.
+  let pair = null, shown = "", expiry;
+  // The place of a row, and the rows that are not in the queue: a download that left
+  // it may have finished, so its own state is read.
+  const place = new Map(), gone = new Map();
+
+  function first() {
+    if (current || !canCall || !items || note) return plan();
+    current = true;
+    refresh();
+  }
+
+  const leave = (it, status) => gone.set(it.id, {...it, status, progress: undefined, tries: 0});
+  // The service has confirmed it, so the row stops looking like a download even if
+  // the queue cannot be read now.
+  function away(id) {
+    cut.add(id);
+    leave(listed(id), "removed");
+    items = items.filter(it => it.id !== id);
+  }
+
+  // Runs after each read of the queue by this card.
+  async function after() {
+    for (const it of items) gone.delete(it.id);
+    if (wanted === null) for (const it of last || []) if (!listed(it.id) && !gone.has(it.id)) leave(it, cut.has(it.id) ? "removed" : "absent");
+    last = items;
+    let reads = 0;
+    for (const it of gone.values()) {
+      if (settled.includes(it.status) || it.tries >= 5 || ++reads > 3) continue;
+      it.tries++;
+      let one = null;
+      try { one = await load("download_status", {download_id: it.id}); } catch {}
+      if (closed) return;
+      const now = one && same(one.download_id, it.id) && row({...one, id: it.id});
+      Object.assign(it, now ? {status: now.status, jellyfin: now.jellyfin, target: now.target} : {status: "absent"});
+    }
+    settle();
+  }
+
+  // What a replacement has come to, from the state that its two downloads have now.
+  // Advice about both is only good while the queue lists both.
+  const broken = status => ["error", "held"].includes(status);
+  function swapText() {
+    const {old, end, works, more, why} = pair;
+    if (end === true) return listed(old) ? still(old) : {key: "swapDone", ...more};
+    if (end !== false) return {key: "swapUnsure", tone: "warn"};
+    if (!listed(old)) return works ? {key: "swapSettled", tone: "ok"} : null;
+    return {key: works ? "swapBoth" : "swapKept", tone: "warn", why};
+  }
+  function settle() {
+    if (!pair) return;
+    const {old, fresh, end, more} = pair, now = listed(fresh), left = !now && gone.get(fresh), last = left && settled.includes(left.status) ? left.status : "";
+    const key = says.has(old) ? says.get(old).key : "", ours = ["swapDone", "swapBoth", "swapKept", "swapUnsure", "swapSettled"].includes(key);
+    pair.works = !!now && !broken(now.status);
+    if (!last && (listed(old) || !now)) {
+      const text = ours && swapText();
+      if (text) says.set(old, text); else if (ours) says.delete(old);
+      return;
+    }
+    if (listed(old)) {
+      if (ours || key === "working") {
+        if (last === "failed" && end === false) says.set(old, {key: "swapKept", tone: "warn", over: () => !listed(old)}); else says.delete(old);
+      }
+    } else {
+      if (end === true) gone.delete(old);
+      if (key !== "dropped") says.delete(old);
+      const lost = {key: "swapLost", tone: "bad"}, state = () => (gone.get(fresh) || {}).status;
+      if (now) says.set(fresh, {key: "swapSettled", tone: "ok", ...more, over: () => !listed(fresh) && (state() === "failed" ? lost : true)});
+      else if (last === "failed") says.set(fresh, lost);
+    }
+    pair = null;
+  }
+  function rows(list) {
+    const out = [...list, ...[...gone.values()].filter(it => !listed(it.id))];
+    for (const it of out) if (!place.has(it.id)) place.set(it.id, place.size);
+    out.sort((a, b) => place.get(a.id) - place.get(b.id));
+    const pinned = it => says.has(it.id) || flying === it.id || open && open.id === it.id || pair && [pair.old, pair.fresh].includes(it.id);
+    const kept = all ? out : out.filter((it, i) => i < few || pinned(it)), rest = out.length - kept.length;
+    $("more").hidden = !rest && !(all && out.length > few);
+    say($("more"), rest ? t("others") + " " + rest : t("fewer"));
+    return kept.map(({tries, ...it}) => !pair ? it : {...it, mark: it.id === pair.old ? "oldMark" : it.id === pair.fresh ? "newMark" : undefined});
+  }
+
+  // After a change that can end a download the card follows the whole queue.
+  function free() {
+    wanted = null;
+    last = items;
+  }
+
+  const find = id => act(async () => {
+    if (!stops(listed(id))) { says.set(id, {key: "changed", tone: "warn"}); open = null; return; }
+    flying = touched = id;
+    const again = open && open.kind === "swap" && open.id === id;
+    if (again) open.told = "finding"; else { open = null; says.set(id, {key: "finding"}); }
+    draw();
+    const r = await send("download_alternatives", {id}), d = r.data;
+    flying = null;
+    if (closed) return;
+    const list = r.end === "done" && same(d.id, id) && typeof d.replaceable === "boolean" ? d.replaceable ? Array.isArray(d.releases) ? readReleases(d.releases) : null : [] : null;
+    if (["role", "off"].includes(r.end)) { barred = barred || r.end === "role"; open = null; says.delete(id); return; }
+    const never = r.end === "never" ? r.why : list && !d.replaceable ? String(d.note || "").replace(/^NOT_REPLACEABLE: /, "") : null;
+    if (never !== null) { open = null; says.set(id, {key: "noSwap", tone: "warn", why: never}); return; }
+    if (!list) {
+      const said = {key: "noList", tone: "warn", why: r.why};
+      if (again) open.told = said; else says.set(id, said);
+      return;
+    }
+    says.delete(id);
+    picked = null;
+    only = "";
+    shown = "";
+    const mine = open = {id, kind: "swap", rows: list, skipped: d.excluded, count: d.excluded_count, sized: d.left_out_by_size, warn: !!d.note, old: !!d.blocklist_note, told: null, stale: false};
+    clearTimeout(expiry);
+    expiry = setTimeout(() => { mine.stale = true; draw(); }, life);
+    aim = () => $("swapName");
+  });
+  function replace() {
+    const from = open, id = from && from.id, choice = from && from.kind === "swap" && !from.stale && from.rows.find(r => r.id === picked);
+    if (!choice) return;
+    press(id, stops, async () => {
+      from.told = "swapping";
+      draw();
+      const r = await change("replace_download", {id, choice_id: choice.id}), d = r.data, status = r.end === "done" && same(d.id, id) ? d.status : "";
+      const fresh = status && Number(d.download_id) > 0 && !same(d.download_id, id) ? Number(d.download_id) : 0;
+      if (r.end === "done" && !(status === "started_old_kept" || fresh && ["replaced", "started_old_gone", "started_old_unknown"].includes(status))) r.end = "unknown";
+      from.told = null;
+      if (["refused", "role", "off"].includes(r.end)) {
+        // Nothing was started, so the list stays.
+        if (r.end === "refused") from.told = {key: "refused", why: r.why};
+        return {end: r.end};
+      }
+      if (r.end === "stale") {
+        from.stale = true;
+        return {end: r.end, says: () => {
+          // A choice also ends when it is used.
+          const twin = (items || []).find(it => it.id !== id && it.title === choice.title);
+          if (!twin) return null;
+          open = null;
+          return {key: "named", tone: "warn"};
+        }};
+      }
+      open = null;
+      aim = lineOf(id);
+      if (["done", "unknown"].includes(r.end)) free();
+      const why = (/was not cancelled: ([^]*?)\. Both downloads/.exec(r.end === "done" && d.note || "") || [])[1];
+      if (r.end === "done" && !fresh) return {end: "done", says: () => ({key: "swapBlind", tone: "warn", why, over: () => !listed(id)})};
+      // It left the queue without this call, so nothing is said about how.
+      if (status === "started_old_gone") return {end: "done", says: () => ({key: "swapGone", tone: "warn"})};
+      if (r.end === "done") {
+        const end = {replaced: true, started_old_kept: false}[status] ?? "unknown";
+        // The queue then tells whether the new one works.
+        pair = {old: id, fresh, end, works: false, more: end === true ? rests(d) : {}, why};
+        // The new download stands next to the one it replaces.
+        place.set(pair.fresh, place.get(id) + .5);
+        leave({id: pair.fresh, title: choice.title}, "pending");
+        if (end === true) away(id);
+        return {end: "done", says: () => pair ? swapText() : says.get(id)};
+      }
+      return {end: r.end, says: () => r.end === "unknown" ? {key: status === "unconfirmed" ? "swapStart" : "swapUnknown", tone: "warn"} : plain(r, "noSwap")};
+    });
+  }
+
+  // The server lists only the first reasons, but counts all that it left out, and all of
+  // these for their size. What is in neither is "others". Where a language has no
+  // words of its own, the reason itself is said.
+  const reasons = ["the current release", "already in the queue", "failed in the last 30 days", "blocklisted", "no seeders", "a trailer or sample", "names another year", "refused by the quality profile"];
+  const skips = (list, count, o) => {
+    const n = new Map(sized(o)), put = (k, by) => n.set(k, (n.get(k) || 0) + by);
+    for (const v of Array.isArray(list) ? list : []) {
+      const i = reasons.indexOf(v && v.reason);
+      if (i >= 0) put(t("skips")[i] || reasons[i], 1);
+    }
+    for (const by of n.values()) count -= by;
+    if (count > 0) put(t("skips")[8], count);
+    return unseen([...n], o);
+  };
+  function extra(n, id) { n.swap = button(n.acts, () => find(id)); }
+  function show(n, it, ends, mine) {
+    n.box.className = it.mark ? "half" : "";
+    n.swap.hidden = !ends;
+    if (mine === "swap" && $("swap").parentNode !== n.box) n.box.append($("swap"));
+    return [[n.swap, "swap"]];
+  }
+  function drawPage() {
+    const swap = open && open.kind === "swap" ? open : null;
+    if (!swap && $("swap").parentNode !== $("shelf")) $("shelf").append($("swap"));
+    say($("lack"), !canCall ? "" : off.length ? offText() : barred ? t("role") : "");
+    if (swap) {
+      const wait = acting, list = $("rows"), key = json([swap.rows, sort, only, lang, locale]);
+      if (key !== shown) {
+        shown = key;
+        const focus = focused(), box = focus && focus.closest("#rows article"), held = box && {id: box.dataset.id, go: focus === go};
+        go.remove();
+        $("spot").append($("say"));
+        list.replaceChildren();
+        drawReleases(list, swap.rows, true, r => { if (acting) return; picked = r.id; swap.told = null; draw(); });
+        if (!swap.rows.length) add(list, "p", "", t("noReleases"));
+        drawTools(swap.rows);
+        const back = held && [...list.children].find(b => b.dataset.id === held.id);
+        if (back) aim = aim || (() => held.go ? go : back.querySelector("input"));
+      }
+      const it = listed(swap.id) || gone.get(swap.id);
+      say($("swapName"), t("swapName") + (it ? " " + split(it.title)[0] : ""));
+      say($("hint"), swap.rows.length ? t("swapHint") + (swap.warn ? " " + t("swapWarn") : "") + (swap.old ? " " + t("swapOld") : "") : "");
+      $("tools").hidden = swap.rows.length < 2;
+      $("sort").disabled = $("only").disabled = wait;
+      drawPicked(list, true, wait);
+      if (!go.parentNode && $("say").parentNode !== $("spot")) $("spot").append($("say"));
+      say(go, t("go"));
+      block(go, wait || swap.stale);
+      const text = swap.told || (swap.stale ? "stale" : "");
+      say($("say"), text ? tell(text) : "");
+      $("say").className = wait ? "dim" : "warn";
+      say($("skipped"), skips(swap.skipped, swap.count, swap.sized));
+      for (const [id, key] of [["again", "searchAgain"], ["close", "close"]]) { say($(id), t(key)); block($(id), wait); }
+    }
+  }
+
+  const page = {
+    draw: drawPage, ready: first, rows, after, extra, show, free, known: () => true, home: () => $("list"), check: refresh, refreshable: () => true,
+    refresh() { for (const [id, it] of gone) if (it.status === "removed" && !pair) { gone.delete(id); says.delete(id); } else it.tries = 0; refresh(); },
+    // Drawn before the row goes, so that the list of releases outlives it.
+    leave(n) { if (n.box.contains($("swap"))) $("shelf").append($("swap")); if (open && open.id === n.it.id) open = null; },
+    cut(id) { away(id); settle(); },
+    expects: () => !!pair || [...gone.values()].some(it => !settled.includes(it.status) && it.tries < 5) || doubts(true),
+    input(args) { if (!acted && int(args.download_id)) wanted = args.download_id; },
+    // The chat may deliver a stored answer again. It never undoes what was done here.
+    result(r) {
+      if (acted) return;
+      note = take(r) ? "" : "unreadable";
+      draw();
+      // One read of its own for each delivery: the answer may be old, and a status
+      // answer has no progress.
+      current = false;
+      first();
+    }
+  };
+  click(go, () => { if (!acting) replace(); });
+  click($("again"), () => { if (!acting && open) find(open.id); });
+  click($("close"), () => { if (acting || !open) return; const n = nodes.get(open.id); open = null; aim = () => n && n.swap; draw(); });
+  click($("more"), () => { all = !all; draw(); });
+  start("streamline-downloads");
+})();
+</script>
+</body>
+</html>
