@@ -682,9 +682,9 @@ A list that could not be read completely is an error, never an empty result.
   - after a replacement both downloads may be running, or the old one is left paused: check the queue;
   - a title that was added may still be monitored, so that Streamline may download it by itself: turn
     monitoring off in Streamline. Adding it again does not, since a title that is there keeps its settings.
-- Tried by hand with made-up releases only. The code of this release, in the real ChatGPT on 27 December 2026: starting, pausing, resuming and removing a
+- Tried by hand with made-up releases only. Version 0.5.0, in the real ChatGPT on 27 December 2026: starting, pausing, resuming and removing a
   download in the card of a film. An earlier build, in the real ChatGPT and Claude on 26 December 2026: all cards, cancelling and replacing, adding an
-  exact match at once, and showing one card instead of two. The rest was tested in the stand and in Chromium. The check in Jellyfin was tested against
+  exact match at once, and showing one card instead of two. All else, with everything that is new in 0.5.1, was tested in the stand and in Chromium only. The check in Jellyfin was tested against
   an imitation, not with a real Jellyfin. Without the proxy rule
   the TypeScript SDK fails.
 - The key is pasted into the browser's own sign-in window. A browser inside an app

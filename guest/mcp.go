@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	version = "0.5.0"
+	version = "0.5.1"
 
 	codeParse          = -32700
 	codeInvalidRequest = -32600
