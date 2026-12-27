@@ -182,11 +182,8 @@ that nobody connected or disconnected for a day.
 
 A client on the web that is neither ChatGPT nor Claude, such as a gateway that puts several MCP
 servers behind one address, gets its answer at an address of its own. Name it, as its
-documentation gives it, beside the other settings, and restart Streamline:
-
-```yaml
-      oauth_callbacks: ["https://gateway.example/callback"]
-```
+documentation gives it, beside the other settings, such as
+`oauth_callbacks: ["https://gateway.example/callback"]`, and restart Streamline.
 
 - The list is empty when left out, and holds ten addresses at most. It needs `oauth: true`.
 - Each is the whole address, compared letter by letter: `https`, with its path, without `*`, `#` or a user name.
