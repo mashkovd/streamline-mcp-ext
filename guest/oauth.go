@@ -127,6 +127,12 @@ func checkOAuth(settings map[string]json.RawMessage) error {
 	if open && !on {
 		return errors.New(`the extension setting "oauth_registration" needs "oauth: true"`)
 	}
+	if _, err := furtherCallbacks(settings); err != nil {
+		return err
+	}
+	if _, given := settings[callbacksSetting]; given && !on {
+		return errors.New(`the extension setting "oauth_callbacks" needs "oauth: true"`)
+	}
 	if _, given := settings["public_url"]; on || given {
 		_, err = publicURL(settings)
 	}
@@ -491,15 +497,47 @@ type oauthClient struct {
 
 var chatGPTCallback = regexp.MustCompile(`^https://chatgpt\.com/connector/oauth/[A-Za-z0-9_-]{1,128}$`)
 
+const (
+	callbacksSetting = "oauth_callbacks"
+	maxCallbacks     = 10
+)
+
+// furtherCallbacks are the addresses that whoever runs Streamline adds to the
+// published ones, such as that of a gateway in front of several MCP servers.
+// Each is one whole address: a pattern would let codes go to pages nobody meant.
+func furtherCallbacks(settings map[string]json.RawMessage) ([]string, error) {
+	raw, given := settings[callbacksSetting]
+	if !given {
+		return nil, nil
+	}
+	bad := errors.New(`the extension setting "oauth_callbacks" must be a list of at most 10 whole https addresses, such as "https://gateway.example/callback": with a path, without "*", "#" and a user name`)
+	var list []string
+	if json.Unmarshal(raw, &list) != nil || list == nil || len(list) > maxCallbacks {
+		return nil, bad
+	}
+	for _, address := range list {
+		u, err := url.Parse(address)
+		if err != nil || !plainAddress(address) || !strings.HasPrefix(address, "https://") || u.Hostname() == "" || u.User != nil || len(u.Path) < 2 || strings.ContainsAny(address, "*#") {
+			return nil, bad
+		}
+	}
+	return list, nil
+}
+
+// plainAddress refuses what browsers and url.Parse may read differently.
+func plainAddress(address string) bool {
+	return len(address) <= 512 && !strings.ContainsFunc(address, func(r rune) bool { return r <= ' ' || r > '~' || r == '\\' })
+}
+
 // callbackAllowed limits where a code can ever be sent, whatever a client says
-// about itself: the published addresses of ChatGPT and Claude, and programs on
-// the person's own computer.
-func callbackAllowed(address string) bool {
+// about itself: the published addresses of ChatGPT and Claude, programs on the
+// person's own computer, and the further addresses of the settings, letter by letter.
+func callbackAllowed(address string, further []string) bool {
 	switch {
 	case address == "https://chatgpt.com/connector_platform_oauth_redirect", address == "https://claude.ai/api/mcp/auth_callback",
-		chatGPTCallback.MatchString(address):
+		chatGPTCallback.MatchString(address), slices.Contains(further, address):
 		return true
-	case len(address) > 512 || strings.ContainsFunc(address, func(r rune) bool { return r <= ' ' || r > '~' || r == '\\' }):
+	case !plainAddress(address):
 		return false
 	}
 	u, err := url.Parse(address)
@@ -573,15 +611,19 @@ func (o *oauth) register() answer {
 	if len(o.r.Body) > maxRegistration || json.Unmarshal(o.r.Body, &c) != nil || len(c.Redirects) == 0 || len(c.Redirects) > 5 {
 		return oauthError(400, "invalid_client_metadata", "send one to five redirect_uris, at most 4 KB in all")
 	}
+	further, err := furtherCallbacks(o.r.Settings)
+	if err != nil {
+		return oauthError(500, "server_error", err.Error())
+	}
 	for _, address := range c.Redirects {
-		if !callbackAllowed(address) {
+		if !callbackAllowed(address, further) {
 			return oauthError(400, "invalid_redirect_uri", "this server does not send codes to that address")
 		}
 	}
 	c.ID, c.Name = "client-"+randomSecret(), cleanName(c.Name)
 	redirects, _ := json.Marshal(c.Redirects)
 	now := o.now()
-	err := o.change(func() error {
+	err = o.change(func() error {
 		// With the table full, the clients nobody used for a day go first.
 		if _, err := o.exec(`DELETE FROM oauth_clients WHERE (SELECT count(*) FROM oauth_clients) >= ? AND used_ms < ?
 			AND id NOT IN (SELECT client_id FROM oauth_grants)`, maxClients, now.Add(-recentClient).UnixMilli()); err != nil {
@@ -681,7 +723,11 @@ func (o *oauth) authorize() answer {
 		return page(400, cannot, "<p>"+html.EscapeString(err.Error())+"</p>")
 	}
 	to := v.Get("redirect_uri")
-	if !callbackAllowed(to) || !slices.ContainsFunc(c.Redirects, func(r string) bool { return sameCallback(r, to) }) {
+	further, err := furtherCallbacks(o.r.Settings)
+	if err != nil {
+		return page(500, cannot, "<p>"+html.EscapeString(err.Error())+"</p>")
+	}
+	if !callbackAllowed(to, further) || !slices.ContainsFunc(c.Redirects, func(r string) bool { return sameCallback(r, to) }) {
 		return page(400, cannot, "<p>It wants the answer sent to an address that is not its own, or that this server does not send to.</p>")
 	}
 	asked := strings.Fields(v.Get("scope"))

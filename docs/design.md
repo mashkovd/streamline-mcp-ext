@@ -70,7 +70,8 @@ extension, see the [guide](wiki/MCP.md).
 - Self mount: `.well-known/oauth-protected-resource`, `.well-known/openid-configuration` (also as `oauth-authorization-server`), `jwks` (empty),
   `token`, `revoke`, `key/<ticket>` and `register`. Session mount `/account`: consent, list of connections, disconnect.
 - Callbacks: ChatGPT's `/connector_platform_oauth_redirect` and `/connector/oauth/<id>`, Claude's `/api/mcp/auth_callback`, and `http://` in lower case
-  on loopback, port ignored. An open list would let anybody's client collect codes.
+  on loopback, port ignored. An open list would let anybody's client collect codes. `oauth_callbacks` adds whole `https` addresses, compared letter by
+  letter: whoever runs the server names each, and a pattern could match a page that somebody else controls.
 - Streamline lets an extension act for nobody, so a connection holds a key of the person. A page of an extension can hold neither script nor form;
   the password of a Basic prompt is the only field there is.
 - The key is sealed with AES-GCM under a key made from the current code or token. The database has only the SHA-256 of these, so a copy of it opens nothing.

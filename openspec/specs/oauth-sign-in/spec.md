@@ -46,12 +46,17 @@ and never from the request.
 - **THEN** the pointer still has the address of `public_url`
 
 ### Requirement: Codes go only to known places
-The server SHALL send a person back only to the published callback addresses of ChatGPT and Claude
-or to an `http` address on the person's own computer, and only if the client has listed it.
+The server SHALL send a person back only to the published callback addresses of ChatGPT and Claude,
+to an `http` address on the person's own computer or to an address in `oauth_callbacks`, and only if
+the client has listed it.
 
 #### Scenario: A foreign address
 - **WHEN** a client asks for any other address, even one that it listed itself
 - **THEN** the person sees a page that refuses it and is sent nowhere
+
+#### Scenario: An address of the settings
+- **WHEN** `oauth_callbacks` has the address that a client listed and asks for
+- **THEN** it is accepted, and one that differs in any letter, its port, path or query is refused
 
 #### Scenario: A program on one's own computer
 - **WHEN** a local client listed a loopback address and asks for the same one with another port

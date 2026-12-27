@@ -2,9 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The flow itself needs the extension's database: stand/test.py runs it in a
@@ -74,7 +77,7 @@ func TestCallbacks(t *testing.T) {
 		"http://a@localhost/": false, "http://localhost/#x": false, "http://localhost/#": false, "http://localhost\\@evil.test/": false, "http://localhost/ x": false, "http://192.168.0.1/": false,
 		"http://localhost/" + strings.Repeat("a", 512): false, "myapp://cb": false, "": false, "HTTP://127.0.0.1:1234/cb": false, "Http://localhost/callback": false,
 	} {
-		if got := callbackAllowed(address); got != want {
+		if got := callbackAllowed(address, nil); got != want {
 			t.Errorf("%s: %t", address, got)
 		}
 	}
@@ -88,6 +91,92 @@ func TestCallbacks(t *testing.T) {
 	} {
 		if got := sameCallback(tc.a, tc.b); got != tc.want {
 			t.Errorf("%s and %s: %t", tc.a, tc.b, got)
+		}
+	}
+}
+
+func TestFurtherCallbackSetting(t *testing.T) {
+	const bad = `"oauth_callbacks" must be a list`
+	for given, want := range map[string]string{
+		`[]`:                          "",
+		`["https://gate.example/cb"]`: "",
+		`["https://gate.example/cb","https://b.example:8443/a?b"]`: "",
+		`"https://gate.example/cb"`:                                bad,
+		`null`:                                                     bad,
+		`[1]`:                                                      bad,
+		`[null]`:                                                   bad,
+		`[""]`:                                                     bad,
+		`["http://gate.example/cb"]`:                               bad,
+		`["HTTPS://gate.example/cb"]`:                              bad,
+		`["https://gate.example"]`:                                 bad,
+		`["https://gate.example/"]`:                                bad,
+		`["https:///cb"]`:                                          bad,
+		`["https://*.example/cb"]`:                                 bad,
+		`["https://gate.example/*"]`:                               bad,
+		`["https://gate.example/cb#x"]`:                            bad,
+		`["https://u@gate.example/cb"]`:                            bad,
+		`["https://gate.example\\\\evil.test/cb"]`:                 bad,
+		`["https://gate.example/c b"]`:                             bad,
+		`["https://gate.example/` + strings.Repeat("a", 512) + `"]`:                           bad,
+		`[` + strings.TrimSuffix(strings.Repeat(`"https://gate.example/cb",`, 11), ",") + `]`: bad,
+	} {
+		for _, on := range []bool{true, false} {
+			s := parsedSettings(t, fmt.Sprintf(`{"oauth":%t,"public_url":"https://a.example","api":"127.0.0.1:8080","oauth_callbacks":%s}`, on, given))
+			want := want
+			if !on && want == "" {
+				want = `"oauth_callbacks" needs`
+			}
+			err := checkSettings(s, nil, []string{"127.0.0.1:8080"})
+			if (err == nil) != (want == "") {
+				t.Errorf("oauth %t, %s: %v", on, given, err)
+			} else if err != nil {
+				has(t, err.Error(), want)
+			}
+		}
+	}
+}
+
+// Only the very address of the setting is let in, at the registration and at the
+// sign-in, and there only for a client that listed it, too.
+func TestFurtherCallbacks(t *testing.T) {
+	const gate = "https://gate.example/servers-callback"
+	for address, want := range map[string]bool{
+		gate: true, gate + "/": false, gate + "?x=1": false, gate + "/../x": false, "https://gate.example/": false, "https://gate.example:443/servers-callback": false,
+		"https://GATE.example/servers-callback": false, "https://a.gate.example/servers-callback": false, "https://gate.example.evil.test/servers-callback": false,
+		"http://gate.example/servers-callback": false, "https://claude.ai/api/mcp/auth_callback": true, "http://localhost/callback": true,
+	} {
+		if got := callbackAllowed(address, []string{gate}); got != want {
+			t.Errorf("%q: %v", address, got)
+		}
+	}
+	for _, tc := range []struct {
+		setting, listed string
+		registered      bool // the registration gets past the check of its addresses
+		consent         int
+	}{
+		{`{}`, gate, false, 400},
+		{`{"oauth_callbacks":[]}`, gate, false, 400},
+		{`{"oauth_callbacks":["https://other.example/cb"]}`, gate, false, 400},
+		{`{"oauth_callbacks":["` + gate + `"]}`, gate, true, 200},
+		{`{"oauth_callbacks":["` + gate + `"]}`, "http://localhost/callback", true, 400},
+	} {
+		o := &oauth{
+			server: &server{now: time.Now, writers: &fakeHost{}, fetch: func(string, string, map[string][]string, []byte) (int, map[string][]string, []byte, error) {
+				return 200, nil, fmt.Appendf(nil, `{"client_id":"https://c.test/x.json","client_name":"C","redirect_uris":[%q]}`, tc.listed), nil
+			}},
+			issuer: "https://a.example/extensions/mcp",
+			exec:   func(string, ...any) (int64, error) { return 1, nil },
+			query:  func(string, ...any) ([][]any, error) { return nil, nil },
+		}
+		o.r.Settings = parsedSettings(t, tc.setting)
+		o.r.Body = fmt.Appendf(nil, `{"redirect_uris":[%q]}`, tc.listed)
+		if got := o.register(); (got.status == 201) != tc.registered {
+			t.Errorf("%s, listed %s: registration answers %d", tc.setting, tc.listed, got.status)
+		}
+		o.r.Query = url.Values{"client_id": {"https://c.test/x.json"}, "redirect_uri": {gate}, "response_type": {"code"},
+			"code_challenge_method": {"S256"}, "code_challenge": {strings.Repeat("a", 43)}}.Encode()
+		if got := o.authorize(); got.status != tc.consent {
+			t.Errorf("%s, listed %s: sign-in answers %d", tc.setting, tc.listed, got.status)
 		}
 	}
 }

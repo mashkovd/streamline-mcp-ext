@@ -145,8 +145,8 @@ func (s *server) internal(r httpRequest) (int, []byte) {
 // checkSettings runs before the extension starts: what it refuses, does not start.
 func checkSettings(settings map[string]json.RawMessage, secrets map[string]string, hosts []string) error {
 	for _, name := range slices.Sorted(maps.Keys(settings)) {
-		if !slices.Contains([]string{"api", "writes", limitSetting, "oauth", "public_url", "oauth_registration", "jellyfin", "jellyfin_paths"}, name) {
-			return fmt.Errorf(`unknown extension setting %.40q: there are "api", "writes", "max_release_gb", "oauth", "public_url", "oauth_registration", "jellyfin" and "jellyfin_paths"`, name)
+		if !slices.Contains([]string{"api", "writes", limitSetting, "oauth", "public_url", "oauth_registration", callbacksSetting, "jellyfin", "jellyfin_paths"}, name) {
+			return fmt.Errorf(`unknown extension setting %.40q: there are "api", "writes", "max_release_gb", "oauth", "public_url", "oauth_registration", "oauth_callbacks", "jellyfin" and "jellyfin_paths"`, name)
 		}
 	}
 	if _, err := boolSetting(settings, "writes"); err != nil {

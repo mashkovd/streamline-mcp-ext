@@ -43,11 +43,16 @@ There SHALL be no value for "no limit", and no tool, card or switch of a user th
 
 ### Requirement: Settings of the sign-in
 `oauth: true` SHALL need `public_url`, the address of Streamline as people use it: `https` without a
-path, or `http` for this computer only. `oauth_registration` SHALL need `oauth`.
+path, or `http` for this computer only. `oauth_registration` and `oauth_callbacks` SHALL need `oauth`.
+`oauth_callbacks` SHALL be a list of at most ten whole `https` addresses, and empty when left out.
 
 #### Scenario: A public address without https
 - **WHEN** `public_url` is an `http` address of another computer
 - **THEN** the extension does not start
+
+#### Scenario: A pattern in place of an address
+- **WHEN** an entry of `oauth_callbacks` has `*`, `#`, a user name, no path or another scheme than `https`
+- **THEN** the extension does not start, and the reason names the setting
 
 #### Scenario: A final slash
 - **WHEN** `public_url` ends with a slash

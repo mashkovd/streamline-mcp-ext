@@ -3,6 +3,14 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org).
 
+## [0.5.2] - 2026-12-27
+
+### Added
+
+- `oauth_callbacks` in the extension's settings: further `https` addresses that sign-in may send codes to, for a gateway in front of
+  several MCP servers or another client on the web. Each is one whole address, compared letter by letter. Without the setting nothing changes:
+  only ChatGPT, Claude and programs on one's own computer.
+
 ## [0.5.1] - 2026-12-27
 
 ### Fixed
