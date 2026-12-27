@@ -496,7 +496,8 @@ as it repeats the last status and progress of a torrent that Streamline cannot r
 
 - Streamline's built-in client tells the names on disk. So there all downloads of the series are compared, whatever their season, and one with the same name is treated like another download of the title.
 - With Transmission, qBittorrent and Deluge nobody can tell. The download is cancelled, as cancelling would be useless in a series otherwise, and `shared_files` is `season` if another episode of the season is in the queue, or its import
-  has failed and not all of its episodes were imported since. The `note` has its ID. The person decides whether that matters: normally each torrent has files of its own.
+  has failed and not all of its episodes were imported since. A failed release that runs over the end of a season, such as `S01E12-S02E02`, is told of even when they were. A name of whole seasons, such as `S01-S03`,
+  is compared only by the season that the download is filed under. The `note` has its ID. The person decides whether that matters: normally each torrent has files of its own.
   Nothing is said of episodes that were imported, as the library has them and nearly every series would bring the warning. Their torrents can lose a file that they share.
 
 All of this is looked at before the download is stopped and again right before the removal. If it fails then, the download goes on as before.
