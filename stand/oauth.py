@@ -14,6 +14,7 @@ BACK = 'http://127.0.0.1:9/callback'
 CHATGPT = 'https://chatgpt.com/oauth/client.json', 'https://chatgpt.com/connector_platform_oauth_redirect'
 CLAUDE = 'https://claude.ai/oauth/mcp-oauth-client-metadata', 'https://claude.ai/api/mcp/auth_callback'
 CODE = 'https://claude.ai/oauth/claude-code-client-metadata', 'http://localhost/callback'
+GATE = 'https://gate.test/servers-callback'  # in oauth_callbacks of one server
 READ, WRITE = 'streamline:read', 'streamline:write'
 
 

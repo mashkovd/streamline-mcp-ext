@@ -28,7 +28,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
 from harness import INDEXER_SECRET, RAW, Host, Jellyfin, clone_rows, request, serve  # noqa: E402
-from oauth import BACK, CHATGPT, CLAUDE, CLIENT, CODE, READ, WRITE, Documents, SignIn, discover, form, get  # noqa: E402
+from oauth import BACK, CHATGPT, CLAUDE, CLIENT, CODE, GATE, READ, WRITE, Documents, SignIn, discover, form, get  # noqa: E402
 
 SERVER = os.environ.get('STAND_SERVER', 'stand-server')
 LIMIT = 10_000_000_000
@@ -2664,7 +2664,9 @@ def oauth_registration(_, hosts):
     for back in ('https://evil.test/cb', 'https://chatgpt.com/any/path?next=https://evil.test/x', 'https://claude.ai/api/mcp/auth_callback/x', 'https://claude.com/x',
                  'http://192.168.1.5/cb', 'http://127.0.0.1.evil.test/cb', 'http://x@127.0.0.1/cb', 'https://chatgpt.com/connector/oauth/../../x', 'javascript:alert(1)'):
         check(f'not registrable: {back}', register({'redirect_uris': [back]})[0] == 400)
-    for back in (CHATGPT[1], 'https://chatgpt.com/connector/oauth/abc_123-X', CLAUDE[1]):
+    for back in (GATE + '/', GATE + '?x=1', GATE.replace('https:', 'http:'), GATE.replace('gate.', 'a.gate.'), GATE.replace('.test/', '.test.evil.test/')):
+        check(f'not registrable beside the address of the settings: {back}', register({'redirect_uris': [back]})[0] == 400)
+    for back in (CHATGPT[1], 'https://chatgpt.com/connector/oauth/abc_123-X', CLAUDE[1], GATE):
         check(f'registrable: {back}', register({'redirect_uris': [back]})[0] == 201)
     for name, body in (('no address', {}), ('six addresses', {'redirect_uris': [BACK] * 6}), ('over 4 KB', {'redirect_uris': [BACK], 'client_name': 'x' * 5000}), ('a list', [])):
         check(f'refused: {name}', register(body)[0] == 400)
@@ -2989,7 +2991,7 @@ def main():
                 'writes text': {'more': {'writes': 'yes'}}, 'unknown setting': {'more': {'write': True}},
                 'limit': {'more': {'writes': True, 'max_release_gb': 25}}, 'limit zero': {'more': {'max_release_gb': 0}}, 'limit text': {'more': {'max_release_gb': '25'}},
                 'limit fraction': {'more': {'max_release_gb': 12.5}}, 'limit above': {'more': {'max_release_gb': 1001}},
-                'oauth': signs_in, 'registration': {'more': {**signs_in['more'], 'oauth_registration': True}},
+                'oauth': signs_in, 'registration': {'more': {**signs_in['more'], 'oauth_registration': True, 'oauth_callbacks': [GATE]}},
                 'held': {**signs_in, 'secret_files': ['key-2']}, 'public': {**signs_in, 'more': {'oauth': True, 'public_url': 'https://media.example/'}},
                 'oauth trusted': {**signs_in, 'auth': 'mode: trusted-network\n  trusted_networks: ["127.0.0.0/8"]\n  trusted_role: admin'},
                 'moved': signs_in,

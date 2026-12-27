@@ -197,7 +197,7 @@ An exact title that you ask for is added to the library without a further questi
 
 - **No rights of its own.** Every call to Streamline carries the caller's API key, and Streamline decides. A request without a valid key gets `401`, also for the list of tools, also when loopback is a trusted network.
 - **Keys are not kept.** A key that a client sends is never stored, logged or returned. A key pasted while signing in is stored encrypted under a key made from the current token, which only the client has. Codes, tokens and one-time links are stored as SHA-256 only.
-- **Sign-in** requires PKCE (S256) and sends codes only to the published callback addresses of ChatGPT and Claude and to programs on the person's own computer. Access tokens last 15 minutes. Refresh tokens work once; a late second use ends the connection.
+- **Sign-in** requires PKCE (S256) and sends codes only to the published callback addresses of ChatGPT and Claude, to programs on the person's own computer, and to addresses that you add as `oauth_callbacks`. Access tokens last 15 minutes. Refresh tokens work once; a late second use ends the connection.
 - **Ending a connection** takes effect at once: Disconnect on `/extensions/mcp/account/`, or delete the API key in Streamline.
 - **Two switches for changes**, and neither can be flipped with an API key.
 - **Sandboxed.** The module has no folder and no database view, and reaches only the servers under `hosts`.

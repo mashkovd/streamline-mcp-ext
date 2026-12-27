@@ -46,7 +46,7 @@ extensions:
 - `settings.writes` is `true` or `false`, and `false` when left out. See below.
 - `settings.max_release_gb` is the size of the largest release that may be started, 10 when
   left out. See [Size limit](#size-limit).
-- `settings.oauth`, `public_url` and `oauth_registration` are for
+- `settings.oauth`, `public_url`, `oauth_registration` and `oauth_callbacks` are for
   [signing in](#sign-in-for-chatgpt-and-claude), which is off when they are left out.
 - `settings.jellyfin` and `jellyfin_paths` are for the [check in Jellyfin](#ready-to-play-in-jellyfin).
 - [Everything together](#everything-together) shows one entry with all of it.
@@ -160,7 +160,8 @@ computer.
 - disconnect in the chat, if it tells the server so.
 
 **What protects it.** Codes are sent only to the published callback addresses of
-ChatGPT and Claude, and to programs on the person's own computer, on any port.
+ChatGPT and Claude, to programs on the person's own computer, on any port, and to
+[addresses that you add](#another-client-or-a-gateway).
 PKCE with S256 is required. An access token lasts 15 minutes, a refresh token 30
 days from its last use. A refresh token works once. Asked again within a minute,
 as after a lost answer or by two processes at once, the server gives the same new
@@ -176,6 +177,24 @@ need it. Anyone who reaches the server can then register, so it takes at most 4 
 and five addresses a time, 20 clients in ten minutes and 200 in all. When it is
 full, newcomers are refused; only clients make room that are not connected and
 that nobody connected or disconnected for a day.
+
+### Another client or a gateway
+
+A client on the web that is neither ChatGPT nor Claude, such as a gateway that puts several MCP
+servers behind one address, gets its answer at an address of its own. Name it, as its
+documentation gives it, beside the other settings, and restart Streamline:
+
+```yaml
+      oauth_callbacks: ["https://gateway.example/callback"]
+```
+
+- The list is empty when left out, and holds ten addresses at most. It needs `oauth: true`.
+- Each is the whole address, compared letter by letter: `https`, with its path, without `*`, `#` or a user name.
+  Anything else keeps the extension from starting.
+- **Add only what you trust.** Whoever receives at that address gets the codes of the people who press Allow. If many
+  customers of a service share one address, any of them can ask, so look at the page of consent: go on only if you have just started it yourself.
+- The client must list the same address in its own description or registration. One that describes itself also needs its
+  host in `hosts`, with `:443`. One that does not needs `oauth_registration: true`.
 
 ## Ready to play in Jellyfin
 
