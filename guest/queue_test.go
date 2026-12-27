@@ -490,7 +490,7 @@ func TestReplaceBesideOneThatHasLeft(t *testing.T) {
 	}{
 		"failed before":            {[]string{queued200(old)}, []string{history200(past(9, "failed", ""))}, "", "nothing was changed: another download of this title (id 9) has failed", nil},
 		"history unreadable":       {[]string{queued200(old)}, []string{"500 {}"}, "", "nothing was changed: the download history could not be read", nil},
-		"imported before":          {[]string{queued200(old), queued200(old, fresh), queued200(stopped, fresh)}, []string{history200(past(9, "completed", `,"imported_at":"2026-12-20T12:00:00Z"`)), nothing}, "replaced", "could not be checked", "unknown"},
+		"imported before":          {[]string{queued200(old), queued200(old, fresh), queued200(stopped, fresh)}, []string{history200(past(9, "completed", `,"imported_at":"2026-12-20T12:00:00Z"`)), nothing}, "replaced", "the other one loses its files as well|was imported before", "unknown"},
 		"fails after the start":    {[]string{queued200(old, twin), queued200(old, fresh)}, []string{nothing, late(9, "failed")}, "started_old_kept", "(id 9) has failed", nil},
 		"fails at last":            {[]string{queued200(old, twin), queued200(old, fresh, twin), queued200(stopped, fresh)}, []string{nothing, nothing, nothing, late(9, "failed")}, "started_old_kept", "(id 9) has failed", nil},
 		"gone after the start":     {[]string{queued200(old, twin), queued200(old, fresh)}, []string{nothing}, "started_old_kept", "(id 9) left the queue during this call", nil},
@@ -507,11 +507,30 @@ func TestReplaceBesideOneThatHasLeft(t *testing.T) {
 		f.answers["GET /activity/queue"], f.answers[hist] = tc.queue, tc.history
 		out, problem := f.tool("replace_download", fmt.Sprintf(`{"id":4,"choice_id":%q,"confirm":true}`, id))
 		note, _ := out["note"].(string)
-		has(t, problem+note, tc.says)
+		for _, says := range strings.Split(tc.says, "|") {
+			has(t, problem+note, says)
+		}
+		if also := fmt.Sprint(out["also_shared"]); (also == "[imported]") != strings.Contains(note, "was imported before") {
+			t.Errorf("%s: also_shared %s beside %q", name, also, note)
+		}
 		if status, _ := out["status"].(string); status != tc.want || out["shared_files"] != tc.shared || f.called("POST", "/movies/7/grab") != (tc.want != "") || f.called("DELETE", "/activity/queue/4") != (tc.want == "replaced") ||
 			tc.want == "" && len(f.store) != 1 {
 			t.Errorf("%s: got %v %q, sent %q", name, out, problem, f.changes())
 		}
+	}
+}
+
+// One that runs and one that was imported before are two risks, and both are told.
+func TestCancelTellsAllRisks(t *testing.T) {
+	twin := entry(8, "Twin", "downloading", .5)
+	f := newFake(t, map[string][]string{"GET /activity/queue": {queued200(entry(4, "Old", "downloading", .5), twin), queued200(entry(4, "Old", "paused", .5), twin)}, pause: {"204 "}, "DELETE /activity/queue/4": {"204 "},
+		clients: {external}, "GET /torrents": {`404 {"message":"x"}`}, hist: {history200(past(9, "completed", `,"imported_at":"2026-12-20T12:00:00Z"`)), nothing}})
+	out, problem := f.tool("cancel_download", `{"id":4,"confirm":true}`)
+	note, _ := out["note"].(string)
+	has(t, note, "Another download of this title is in the queue. It could not be checked")
+	has(t, note, "Another download of this title was imported before.")
+	if out["shared_files"] != "unknown" || fmt.Sprint(out["also_shared"]) != "[imported]" {
+		t.Errorf("got %v %q", out, problem)
 	}
 }
 

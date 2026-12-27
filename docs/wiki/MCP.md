@@ -427,7 +427,7 @@ are not passed on. A chat that shows a card is asked not to repeat its data.
   quality, translation, size and seeds, to sort and filter. "Seeds: unknown" means
   that the indexer gave no number. One is started by
   choosing it and pressing Download. The card then follows this download and has Pause, Resume and Remove
-  for it, which need the key of an administrator as everywhere. The buttons are missing when the start did not
+  for it, which need the key of an administrator as everywhere and are missing for other roles. They are also missing when the start did not
   give the ID of the download, since the one in the queue may be another. A second start of a release that is
   loading already is refused, and the card says so and shows the one that runs. The exception is a season pack
   that is started again for other episodes on Streamline 4.3.0: it joins the running download, which the card cannot name,
@@ -445,8 +445,9 @@ Each change is sent once. If the answer is lost, the card says that the outcome 
 not known and shows the queue; it never repeats a change by itself. After a change
 it waits two seconds, because Streamline shows the same queue for that long.
 When the connection has ended, a card that is still open drops its data and buttons at its next call and says to connect again.
-With changes switched off there are no buttons that change anything, only the reason. A refusal
-by role also takes the buttons away, in both cards. A client without cards gets
+With changes switched off there are no buttons that change anything, only the reason. For an account that is not an administrator's
+there are no Pause, Resume, Replace and Remove, and the card of downloads says who can do that. Whether a key may only read is not known before the first try. A refusal
+by role takes the buttons away, in both cards. A client without cards gets
 the same data as text.
 
 ## Cancel and replace
@@ -518,8 +519,9 @@ those first.
 happens while the download is being cancelled, the answer says that the torrent may have been left in the client, paused or running.
 
 If another download of the same movie or episode is in the queue, `shared_files` is `same`
-when their files are the same, or `unknown` when that could not be checked, see below. If there is none in the queue but one that was imported before, it is `imported`. If only another episode of
-the season may be concerned, it is `season`. When more than one of these holds, `shared_files` has the first and `also_shared` lists the others. A `note` says all of this in words.
+when their files are the same, or `unknown` when that could not be checked, see below. One of another episode of the season gives `season`, and one that was imported before
+`imported`. When more than one of these holds, `shared_files` has the first in this order and `also_shared` lists the others. So a replacement beside a download that was imported before gives
+`unknown` for the new release and `imported` for the old one. A `note` says all of this in words.
 
 An answer counts only if it is Streamline's own, whether it says yes or no. If something else answers in its
 place, such as a proxy with its login page, a redirect or a 403 of its own, a start, a pause or a resume is

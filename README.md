@@ -257,18 +257,13 @@ Set a new setting only after the new version is in place: the extension does not
 - With these clients it cannot be told whether they really deleted the torrent and its files. The answer says so in `client_removal`.
 - Nothing above the [size limit](#size-limit) is started, nor a release whose size is not known.
 - Films need a TMDB ID and series a TVDB ID.
-- Pausing, cancelling and replacing need an administrator's key.
+- Pausing, cancelling and replacing need an administrator's key. The cards leave these buttons out for other roles. With a read-only key of an administrator they show them until the first try, as Streamline does not tell that before.
 - Only films and single episodes can be replaced, not season packs.
 - With Transmission, qBittorrent or Deluge it cannot be told whether two releases write to files of the same name. The answers say so before you choose.
 - Streamline runs at most four requests of an extension at a time, so slow release searches hold up other clients.
 - Tried by hand with made-up releases only. The code of this release, in the real ChatGPT on 27 December 2026: starting, pausing, resuming and removing a download in the card of a film. An earlier build, in the real ChatGPT and Claude on 26 December 2026: all cards, cancelling and replacing, adding an exact match at once, and showing one card instead of two. The rest of this release was tested in the stand and in Chromium. The check in Jellyfin was tested against an imitation, not with a real Jellyfin, and cancelling against an imitation of Transmission and with Streamline's built-in client, not with a real Transmission, qBittorrent or Deluge.
 
 The [guide](docs/wiki/MCP.md#limits) has the rest.
-
-### Known issues
-
-- A replacement beside a download that was imported before gives the general note about shared files, not the one about the imported download.
-- Pause and Remove are shown to somebody who is not an administrator until the first try. Streamline refuses it and nothing is changed.
 
 ## Development
 

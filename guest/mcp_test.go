@@ -269,6 +269,22 @@ func TestCredentials(t *testing.T) {
 	}
 }
 
+// The answers tell the cards whether the role may change downloads, from what is read of the key anyway.
+func TestAnswersTellTheRole(t *testing.T) {
+	for me, want := range map[string]bool{`{"id":5,"role":"admin"}`: true, `{"id":5,"role":"member"}`: false, `{"id":5,"role":"request_only"}`: false, `{"id":5}`: true, `{"id":5,"role":"new"}`: true} {
+		f := newFake(t, map[string][]string{"GET /auth/me": {"200 " + me}, "GET /activity/queue": {queued200()}})
+		for _, tool := range []string{"download_queue", "get_series_details"} { // the second one fails
+			_, out := f.post(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"`+tool+`","arguments":{}}}`, nil)
+			if got := out["result"].(map[string]any)["_meta"].(map[string]any)["streamline/control"]; got != want {
+				t.Errorf("%s, %s: got %v", me, tool, got)
+			}
+		}
+		if len(f.calls) != 3 {
+			t.Errorf("%s: %d requests", me, len(f.calls))
+		}
+	}
+}
+
 func TestKeyIsCheckedForEveryMethod(t *testing.T) {
 	for answer, want := range map[string]int{"401 invalid API key": 401, `403 {"message":"admin role required"}`: 502, `403 {"message":"member role required"}`: 502, "403 this API key is read-only": 403, `403 {"message":"operation is not authorized"}`: 502, `401 {"message":"authentication required"}`: 502, `401 {"message":"invalid API key"}`: 502, `403 {"message":"x"}`: 502, `401 {"message":"policy denied"}`: 502, "429 too many failed attempts": 429, "500 {}": 502, "302 ": 502, "401 <html>": 502, "403 no": 502, "429 slow": 502, "": 502, "200 {}": 502, "200 <html>": 502, `200 {"id":"x"}`: 502} {
 		for _, method := range []string{"initialize", "tools/list", "ping", "tools/call"} {

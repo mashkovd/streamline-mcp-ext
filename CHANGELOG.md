@@ -18,6 +18,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - "Nothing was started", "nothing was changed" and "the download was not cancelled" are said only after a refusal in the words that Streamline has for that request. Its code `grab_rejected`
   alone no longer counts, and neither does its code for a missing quality profile, nor a page that looks like that of Streamline. After these the outcome is told as not known, or the queue, the history or the library decide.
   ([#3](https://github.com/mashkovd/streamline-mcp-ext/issues/3))
+- Cancelling or replacing a download tells all risks for other downloads: that of one in the queue, such as the new one of a replacement, and that of one that was imported before.
+  `also_shared` has what `shared_files` has no room for. ([#4](https://github.com/mashkovd/streamline-mcp-ext/issues/4))
+- The cards show Pause, Resume, Replace and Remove only to accounts whose role allows them, and not until the first refusal. ([#4](https://github.com/mashkovd/streamline-mcp-ext/issues/4))
 
 ## [0.5.0] - 2026-12-27
 

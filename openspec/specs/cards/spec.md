@@ -183,12 +183,21 @@ known.
 
 ### Requirement: Buttons follow what is allowed
 A card SHALL show no button for changes while the server reports that they are off, or after a
-refusal because of the role, and say the reason instead. The server SHALL check every press all the
+refusal because of the role, and say the reason instead. It SHALL show no Pause, Resume, Replace and Remove when the answer
+says that the role of the account does not allow them; the card of downloads SHALL then say who can. The server SHALL check every press all the
 same.
 
 #### Scenario: Changes are off
 - **WHEN** the answer names a switch that is off
 - **THEN** the card shows the data, the reason and what can be done about it
+
+#### Scenario: A member
+- **WHEN** a member opens the card of downloads, or starts a film in the card of titles
+- **THEN** the download is shown without buttons that change it, and nothing has to be pressed to find that out
+
+#### Scenario: Only a refusal can tell
+- **WHEN** the key of an administrator may only read, or the answer does not tell what the role allows
+- **THEN** the buttons are there until Streamline refuses the first press, and nothing is changed by it
 
 #### Scenario: The chat lets a card call no tools
 - **WHEN** the chat offers no calls to tools

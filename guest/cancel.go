@@ -75,8 +75,9 @@ var sharedNotes = map[string]string{
 
 type removal struct {
 	client string
-	shared string // "" when no other download of the title can have lost its files
+	shared string // "" when no other download of the title in the queue can have lost its files
 	season string // names the downloads of other episodes of the season that may have, "" for none
+	old    bool   // one of the title that was imported before may have, too
 }
 
 // risks says in words whose files may have gone as well.
@@ -86,6 +87,9 @@ func (g removal) risks() (all []string) {
 	}
 	if g.season != "" {
 		all = append(all, "Streamline does not say whether "+g.season+" had files in common with this one. If so, these are gone: tell the user.")
+	}
+	if g.old {
+		all = append(all, sharedNotes[oldFiles])
 	}
 	return all
 }
@@ -103,7 +107,7 @@ func (g removal) tell(answer map[string]any) {
 			answer["also_shared"] = codes[1:]
 		}
 	}
-	if g.shared == sameFiles || g.shared == maybeShared {
+	if g.shared != "" {
 		note = append(note, "Another download of this title is in the queue.")
 	}
 	note = append(note, g.risks()...)
@@ -119,6 +123,9 @@ func (g removal) codes() (all []string) {
 	}
 	if g.season != "" {
 		all = append(all, ofSeason)
+	}
+	if g.old {
+		all = append(all, oldFiles)
 	}
 	return all
 }
@@ -234,10 +241,7 @@ func (h *host) cancel(r *record, q queue, kinds clientKinds, fresh uint32, other
 		if gone.shared, why = shareFiles(r, q, own); why != "" && fresh != 0 {
 			return errors.New("the download was not cancelled: " + why)
 		}
-		if gone.shared == "" && others.seeds(r, own, kinds) {
-			gone.shared = oldFiles
-		}
-		gone.season = others.season(r, q, own)
+		gone.season, gone.old = others.season(r, q, own), others.seeds(r, own, kinds)
 		return nil
 	}
 	if err := share(); err != nil {

@@ -93,6 +93,8 @@ extension, see the [guide](wiki/MCP.md).
 - `readTools` in `writes.go` lists what works without them, so a forgotten entry closes a new tool and does not open it.
 - Release searches count as writing. They store choices, cost every indexer a request, and Streamline refuses them to read-only keys.
 - `_meta["streamline/off"]` has the codes for the cards. It only hides buttons, the server refuses by itself.
+- `_meta["streamline/control"]` is false for an account that may not pause, resume, cancel or replace. It costs no request: `GET /auth/me`, which comes before every message, has the role. It is false only for the two lower roles by
+  name, so a role that this extension does not know keeps its buttons until Streamline refuses. That answer does not say whether the key may only read, and finding it out would take a further request with every call, or a change as a test.
 
 ## Jellyfin
 
@@ -168,7 +170,7 @@ extension, see the [guide](wiki/MCP.md).
   answer says both. After a `DELETE` that was not confirmed the title is read: if it is there, the download counts as cancelled.
 - The proof begins at the latest after 14 seconds, that of a paused download after 10, and nothing is removed after 20, so that the call can still undo
   the stop and answer within Streamline's 30.
-- `note` is for people and models, `client_removal` and `shared_files` are for the cards, which read no words.
+- `note` is for people and models, `client_removal`, `shared_files` and `also_shared` are for the cards, which read no words. `shared_files` stays a single value, as in 0.5.0; what else holds is in the second field.
 - Streamline's own `/replace` chooses the release by itself and blocklists the old one. The choice of the person would not count.
 - The test of the download client before a replacement is an administrator's request. A key that could not cancel is refused there, before anything is started.
 - Names on disk are known for the built-in client only (`GET /torrents`, 404 without it). Beside another download of the title that has finished nothing is removed
@@ -202,7 +204,7 @@ extension, see the [guide](wiki/MCP.md).
 - The words for a 401 are the server's own, held against its source by a test. A card cannot renew a token, so one 401 to its own call ends it, and a stored answer
   that says so only makes it ask once. "Nothing was changed" is said only for the server's own words, since it looks at the access before it does anything.
 - `tight` and `assemble` in `cards.go` take needless spaces and line breaks out and write `const` as `let`, to stay below 60,000 bytes: some chats refuse or cut a large page.
-  The card of titles has less than 100 bytes left. A text stands there once as a pair, English and Russian, which becomes one string with a bar in between.
+  The card of titles has less than 100 bytes left, so it does not say why a member has no buttons there; the card of downloads does. A text stands there once as a pair, English and Russian, which becomes one string with a bar in between.
 - The refusals beside another download of the title name tools and are long, as a model reads them. `words` in `card_releases.js` puts a short text in both languages in their place.
 
 ## Store

@@ -14,7 +14,7 @@
     dropped: ["Removed from the queue. The title stays in the library.", "Удалено из очереди. Название осталось в библиотеке."],
     dropLate: ["The removal was confirmed, but the queue still lists this download.", "Удаление подтверждено, но загрузка ещё в очереди."],
     shareSame: ["It wrote to the same files as the other download of this title, so that one will probably fail.", "Она писала те же файлы, что и другая загрузка этого названия: та, похоже, не удастся."],
-    shareMaybe: ["If another download of this film or series had the same files, it has lost them.", "Если у другой загрузки этого фильма или сериала были те же файлы, она их лишилась."],
+    shareMaybe: ["If another download of this film or series had the same files, it has lost them.", "Если были общие файлы, другая загрузка этого фильма или сериала их лишилась."],
     shareOld: ["An imported download of this title may have lost files it was sharing. The library has its own.", "Импортированная загрузка этого названия могла потерять файлы для раздачи. В библиотеке они есть."],
     clientUnsaid: ["Streamline does not say whether its client deleted the removed torrent and its files.", "Streamline не сообщает, удалил ли клиент торрент с файлами."],
     clientFiles: ["Its files are not deleted yet, Streamline will try again.", "Её файлы ещё не удалены, Streamline попробует снова."],
@@ -43,7 +43,7 @@
   // An open question is of no use when nothing can be sent, or when its download has
   // changed.
   function guard() {
-    if (open && !acting && !may()) open = null;
+    if (open && !acting && (tied || !may())) open = null;
     if (open && !acting && !stops(listed(open.id))) {
       const n = nodes.get(open.id);
       says.set(open.id, {key: "changed", tone: "warn"});
@@ -107,7 +107,7 @@
   });
   // What a removal left behind. An answer that does not say it counts as not known.
   const rests = d => {
-    const and = [...new Set([{confirmed: "", files_pending: "clientFiles", still_in_client: "clientStays"}[d.client_removal] ?? "clientUnsaid", ...[d.shared_files, ...d.also_shared || []].map(k => ({same: "shareSame", unknown: "shareMaybe", season: "shareMaybe", imported: "shareOld"}[k]))])].filter(Boolean);
+    const and = [...new Set([{confirmed: "", files_pending: "clientFiles", still_in_client: "clientStays"}[d.client_removal] ?? "clientUnsaid", ...[d.shared_files, ...d.also_shared || []].map(k => ({same: "shareSame", imported: "shareOld"}[k] || k && "shareMaybe"))])].filter(Boolean);
     return {and, tone: and.some(k => k !== "clientUnsaid") ? "warn" : "ok"};
   };
   const still = id => ({key: "dropLate", tone: "warn", over: () => !listed(id)});
@@ -129,7 +129,7 @@
       n.say = add(n.box, "p", "seen");
       attrs(n.say, {role: "status", tabindex: -1});
     }
-    const live = may() && listed(it.id) && page.known(it), ends = live && stops(it), mine = open && open.id === it.id ? open.kind : "";
+    const live = may() && !tied && listed(it.id) && page.known(it), ends = live && stops(it), mine = open && open.id === it.id ? open.kind : "";
     n.flip.hidden = !live || !flips(it);
     n.drop.hidden = !ends;
     const more = page.show ? page.show(n, it, ends, mine) : [];

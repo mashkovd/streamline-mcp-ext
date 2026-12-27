@@ -390,19 +390,15 @@ try {
   v = await chat(member, 'search_movie_releases', {movie_id: movie});
   await v.card.locator('input[type=radio]').nth(2).check();
   await v.press('Download');
-  await v.sees('a member may start', /Downloading[^]*Pause/);
-  await v.press('Pause');
-  await v.sees('and is told in that card too that the role does not allow a change', /The download was started\.[^]*the role of your account/);
-  ok('and is offered none', !(await v.buttons()).some(x => ['Pause', 'Resume', 'Remove'].includes(x)), await v.buttons());
-  await v.fits('that refusal');
+  await v.sees('a member may start', /Downloading[^]*The download was started\.|The download was started\.[^]*Downloading/);
+  ok('and is offered no change that the role does not allow', !(await v.buttons()).some(x => ['Pause', 'Resume', 'Remove'].includes(x)), await v.buttons());
+  await v.fits('that download');
   await v.shot('started-role');
   await v.page.close();
   await new Promise(r => setTimeout(r, 2200));
   v = await chat(member, 'download_queue', {}, {locale: 'ru-RU', theme: 'dark', width: 375});
-  await v.sees('in Russian, dark, on a phone', /Скачивается[^]*Пауза/);
-  await v.press('Пауза');
-  await v.sees('a member is told that the role does not allow it', /ваша роль/);
-  ok('and is offered it no more', !(await v.buttons()).some(x => ['Пауза', 'Удалить', 'Заменить'].includes(x)), await v.buttons());
+  await v.sees('in Russian, dark, on a phone: a member is told who can change downloads', /Скачивается[^]*может только администратор/);
+  ok('and is offered no change', !(await v.buttons()).some(x => ['Пауза', 'Удалить', 'Заменить'].includes(x)), await v.buttons());
   await v.shot('role-phone');
   await v.page.close();
 

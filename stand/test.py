@@ -348,6 +348,8 @@ def roles(h, _):
     check('request_only cannot search releases', a.failed, a)
     done = [e for e in h.proxy.since(mark, '^(POST|PATCH)') if e.get('status', 0) < 300]
     check('no write of these was accepted by the host', not done, done)
+    told = {who: call(h, 'download_queue', {}, who).body['result']['_meta'].get('streamline/control') for who in ('admin', 'member', 'request_only', 'admin_read')}
+    check('the answers tell the cards whose role may change downloads', told == {'admin': True, 'member': False, 'request_only': False, 'admin_read': True}, told)
 
 
 @scenario
@@ -1657,6 +1659,13 @@ def out_of_the_queue(h, _):
     a = cancelled(old)
     check('beside one that was imported: cancelled, and says what that one may have lost', a.ok and a.data['shared_files'] == 'imported' and says(a, 'was imported before.*file of its own in the library') and deleted(old), a)
 
+    old, twin, choice = both('IMPORTEDSWAP')
+    end(twin, 'completed')
+    fresh_queue(h)
+    a = replaced(old, choice)
+    check('replaced beside one that was imported: says both, what the new one and what the imported one may have lost', a.ok and a.data['status'] == 'replaced' and (a.data['shared_files'], a.data['also_shared']) == ('unknown', ['imported'])
+          and says(a, 'is in the queue. It could not be checked.*was imported before') and deleted(old), a)
+
     for status, done in (('failed', False), ('completed', True)):
         old, twin, choice = both('LEAVES' + status.upper())
         with meanwhile(h, 'torrent-stop', lambda: end(twin, status)):
@@ -2537,7 +2546,7 @@ def oauth_rights(_, hosts):
     check('and the answer asks for the missing scope', meta['streamline/off'] == ['connection'] and 'error="insufficient_scope"' in meta['mcp/www_authenticate'][0]
           and pointer(h) in meta['mcp/www_authenticate'][0], meta)
     a = use(h, t['access_token'], 'download_queue')
-    check('reading works', a.ok and a.body['result']['_meta'] == {'streamline/off': ['connection'], 'streamline/jellyfin': False}, a)
+    check('reading works', a.ok and a.body['result']['_meta'] == {'streamline/off': ['connection'], 'streamline/jellyfin': False, 'streamline/control': True}, a)
     check('a read-only connection stays one after a refresh', SignIn(h, 'admin').refresh(t['refresh_token'])[1].get('scope') == READ)
     t = SignIn(h, 'admin').tokens('admin_read')
     a = use(h, t['access_token'], 'add_movie_to_library', {'tmdb_id': 949, 'confirm': True})
@@ -2882,7 +2891,7 @@ def readme(_, hosts):
     h.make_keys()
     a = call(h, 'get_playback_status', {'movie_id': ensure_movie(h, 157336)}, 'admin')
     check('with the check in Jellyfin', a.ok and a.data['reason'] == 'not_downloaded', a)
-    check('changes and signing in', a.body['result']['_meta'] == {'streamline/off': ['account'], 'streamline/jellyfin': True}
+    check('changes and signing in', a.body['result']['_meta'] == {'streamline/off': ['account'], 'streamline/jellyfin': True, 'streamline/control': True}
           and get(h.url + '/extensions/mcp/.well-known/oauth-protected-resource')[0] == 200, a)
 
 

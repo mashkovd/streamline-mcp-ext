@@ -78,6 +78,8 @@
   // The chat has closed the card. The access has ended, and what that says about a
   // change. After either of them nothing is sent.
   let shut = false, ended = false, doubt = "";
+  // The role of the account may start downloads, but not change them.
+  let tied = false;
   // Downloads whose removal was confirmed to this card.
   const cut = new Set();
   let reading = null, acting = false, acted = false, renew = false, pressing = 0, off = [], jelly = false, barred = false, cause = "";
@@ -331,7 +333,10 @@
   const heed = r => {
     const meta = r && r._meta || {}, codes = meta["streamline/off"], on = meta["streamline/jellyfin"];
     if (typeof on === "boolean") jelly = on;
-    if (Array.isArray(codes)) off = codes.map(c => Object.hasOwn(texts.off, c) ? c : "unknown");
+    if (Array.isArray(codes)) {
+      off = codes.map(c => Object.hasOwn(texts.off, c) ? c : "unknown");
+      tied = meta["streamline/control"] === false;
+    }
   };
   const offText = () => [...new Set(off)].map(c => said(texts.off[c])).join(" ");
   const textOf = r => { const part = (r && Array.isArray(r.content) ? r.content : []).find(c => c && c.type === "text"); return part ? String(part.text) : ""; };

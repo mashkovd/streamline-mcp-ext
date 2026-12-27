@@ -605,14 +605,33 @@ scenes["a role that is too low"] = async () => {
     has(c, "the role of your account"); hasNot(c, "not known"); same(c.$("list").querySelectorAll("button").filter(b => b.shown()).length, 0); same(c.writes().length, 1); has(c, "25%"); ok(c.doc.activeElement !== c.doc.body, "focus"); await quiet(c);
   }
 };
+// The answers tell when the role is known not to be allowed that, so no press is needed to find out.
+scenes["a role that is known to be too low"] = async () => {
+  const says = (control, ...items) => ({...queue(...items)(), _meta: {"streamline/off": [], ...(control === undefined ? {} : {"streamline/control": control})}});
+  for (const [locale, words] of [["en-US", "Only an administrator can pause, replace or remove downloads."], ["ru-RU", "Приостановить, заменить или удалить загрузку может только администратор."]]) {
+    const c = await card({download_queue: () => says(false, ...two)}, two, {locale});
+    has(c, words); has(c, "25"); hasNot(c, "Nothing was changed"); same(c.$("list").querySelectorAll("button").filter(b => b.shown()).length, 0); ok(c.$("refresh").shown(), "no refresh");
+    // Of a download that nobody could change that is not said. A later answer tells that the role is another one now.
+    c.answer.download_queue = () => says(false, {...running, status: "importing"}); await c.press(c.$("refresh")); hasNot(c, words);
+    c.answer.download_queue = () => says(true, ...two); await c.press(c.$("refresh")); hasNot(c, words); ok(c.$("list").querySelectorAll("button").filter(b => b.shown()).length > 2, "no buttons");
+  }
+  // A question that is open when the answer comes is of no use any more.
+  const c = await card({}); await c.act("Remove", 77); c.answer.download_queue = () => says(false, ...two); await c.pass(10000); same(c.$("list").querySelectorAll("button").filter(b => b.shown()).length, 0); hasNot(c, "This stops the download"); same(c.writes(), []);
+  // The card of titles: the start is allowed, the rest is not. Not told, everything is offered as before.
+  for (const [control, buttons] of [[false, []], [true, ["Pause", "Remove"]], [undefined, ["Pause", "Remove"]]]) {
+    const d = await begun({answer: {download_queue: () => says(control, running)}}); has(d, "The download was started."); has(d, "25%"); same(d.shows(), buttons); hasNot(d, "the role of your account"); same(d.changes(), []); await quiet(d);
+  }
+};
 // What the removal left behind stands next to it, from the codes and never from the words of the note.
 scenes["files of the same name"] = async () => {
   const gone = async (more, locale) => { const c = await card({cancel_download: a => { c.home.list = [two[0]]; return data({id: a.id, status: "cancelled", client_removal: "confirmed", note: "x", ...more}); }}, two, {locale}); const ru = locale === "ru-RU"; await c.act(ru ? "Удалить" : "Remove", 77); await c.act(ru ? "Да, удалить" : "Yes, remove"); return c; };
   const c = await gone({shared_files: "unknown"}); has(c, "Removed from the queue. The title stays in the library. If another download of this film or series had the same files, it has lost them.");
   const e = await gone({shared_files: "same"}); has(e, "wrote to the same files as the other download of this title, so that one will probably fail"); hasNot(e, "If another download");
   // Another episode of the season, alone or beside another download of the title. What is the same for the person is said once.
-  for (const more of [{shared_files: "season"}, {shared_files: "unknown", also_shared: ["season"]}]) { const s = await gone(more); same(s.text().split("If another download of this film or series").length, 2); has(await gone(more, "ru-RU"), "Если у другой загрузки этого фильма или сериала были те же файлы, она их лишилась."); }
+  for (const more of [{shared_files: "season"}, {shared_files: "unknown", also_shared: ["season"]}]) { const s = await gone(more); same(s.text().split("If another download of this film or series").length, 2); has(await gone(more, "ru-RU"), "Если были общие файлы, другая загрузка этого фильма или сериала их лишилась."); }
   const both = await gone({shared_files: "imported", also_shared: ["season"]}); has(both, "An imported download of this title"); has(both, "If another download of this film or series");
+  // A replacement beside an imported download has two risks: for the new one and for what the imported one shares.
+  const s = await card({replace_download: a => { s.home.list = [two[0], fresh88()]; return data({id: a.id, status: "replaced", download_id: 88, client_removal: "not_confirmed", shared_files: "unknown", also_shared: ["imported"]}); }}); await s.swap(1); has(s, "If another download of this film or series had the same files, it has lost them. An imported download of this title may have lost files it was sharing.");
   const f = await gone({shared_files: "imported"}); has(f, "An imported download of this title may have lost files it was sharing. The library has its own."); hasNot(f, "will probably fail"); has(await gone({shared_files: "imported"}, "ru-RU"), "могла потерять файлы для раздачи");
   hasNot(await gone({}), "the other download"); hasNot(await gone({}), "does not say");
   const d = await card({download_alternatives: () => data({...offer, note: "Tell the user"}), replace_download: a => { d.home.list = [two[0], fresh88()]; return data({id: a.id, status: "replaced", download_id: 88, client_removal: "not_confirmed", shared_files: "unknown"}); }}); await d.act("Replace", 77); has(d, "does not say which files"); await d.pick(1); await d.press(d.go()); await d.pass(2200); has(d, "had the same files, it has lost them");

@@ -29,6 +29,7 @@ type host struct {
 	secrets                      map[string]string
 	limit                        sizeLimit
 	user                         uint32 // whose key it is
+	role                         string // of that account
 	conn                         *connection
 	date                         time.Time // of the last answer, by the clock of Streamline; zero if it had none
 }
@@ -250,17 +251,23 @@ func webPage(answer []byte) bool {
 // whoami asks whose key this is.
 func (h *host) whoami() error {
 	var me struct {
-		ID uint32 `json:"id"`
+		ID   uint32 `json:"id"`
+		Role string `json:"role"`
 	}
 	err := known("GET", "/auth/me", nil, h.call("GET", "/auth/me", nil, &me)) // a dead key ends a connection
 	if err == nil && me.ID == 0 {
 		err = errUnreadable
 	}
 	if err == nil {
-		h.user = me.ID
+		h.user, h.role = me.ID, me.Role
 	}
 	return err
 }
+
+// mayControl is false for an account that is known not to be allowed to pause, resume, cancel or replace a download.
+// Only an administrator's is. It only tells the cards what to offer: Streamline decides. It does not tell here
+// whether the key may only read, and a role that this extension does not know is left to it as well.
+func (h *host) mayControl() bool { return h.role != "member" && h.role != "request_only" }
 
 var errUnreadable = &hostError{status: 200, unreadable: true}
 

@@ -63,6 +63,7 @@
     swapKept: ["The new download is not confirmed or has a problem. The previous one was kept.", "Новая загрузка не подтверждена или с проблемой. Прежняя оставлена."],
     swapStart: ["It is not known whether the new download started. The previous one was not touched.", "Неизвестно, запустилась ли новая загрузка. Прежнюю не трогали."],
     swapUnknown: ["It is not known whether the new download started or the previous one was removed. The whole queue is here.", "Неизвестно, запущена ли новая и удалена ли прежняя. Здесь вся очередь."],
+    tied: ["Only an administrator can pause, replace or remove downloads.", "Приостановить, заменить или удалить загрузку может только администратор."],
     named: ["A download with this name is already in the queue. Nothing was sent again.", "Загрузка с таким названием уже есть в очереди. Повтора не было."],
     oldMark: ["Previous download", "Прежняя загрузка"],
     newMark: ["New download", "Новая загрузка"],
@@ -257,7 +258,7 @@
   function drawPage() {
     const swap = open && open.kind === "swap" ? open : null;
     if (!swap && $("swap").parentNode !== $("shelf")) $("shelf").append($("swap"));
-    say($("lack"), !canCall ? "" : off.length ? offText() : barred ? t("role") : "");
+    say($("lack"), !canCall ? "" : off.length ? offText() : barred ? t("role") : tied && canCall && items && items.some(stops) ? t("tied") : "");
     if (swap) {
       const wait = acting, list = $("rows"), key = json([swap.rows, sort, only, lang, locale]);
       if (key !== shown) {
