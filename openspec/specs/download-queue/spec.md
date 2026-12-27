@@ -185,7 +185,9 @@ SHALL be resumed until the queue shows it running, and stopped again.
 - **THEN** the download is not removed
 
 ### Requirement: Other downloads of the title
-Another download of the same movie or episode can write to the same files. The server SHALL send no
+Another download of the same movie or episode can write to the same files. One of a release whose name has several episodes, such as
+S02E07E08, S02E07-E08 or S02E07-08, SHALL count as a download of each of them. One of another episode of the
+series SHALL count too when it is known to have the same torrent, or the same name on disk in the built-in client. The server SHALL send no
 removal unless their names are known to differ or the other download is proved to be unfinished by a
 reading of now. It SHALL look before the download is stopped and again right before the removal, in the
 queue and then in the download history, since the files of one that has left the queue can still be there.
@@ -205,6 +207,19 @@ queue and then in the download history, since the files of one that has left the
 #### Scenario: It is paused, stalled, in an error or being checked
 - **WHEN** the other download is in another client than the built-in one and the queue has no speed for it
 - **THEN** nothing is removed, and the tool says to try again when the queue shows a speed for it or when it has been imported, and where one can be removed if neither gets any data
+
+#### Scenario: A release of two episodes
+- **WHEN** an episode is cancelled, and a release that names it beside another one is filed under the other one and has finished
+- **THEN** nothing is stopped, started or removed, and the answer begins with `NOT_CANCELLABLE`
+
+#### Scenario: A number behind a dash that is no episode
+- **WHEN** the name of a release goes on with a resolution or a bit depth, as in S02E07-1080p or S02E07-10bit
+- **THEN** it names one episode only
+
+#### Scenario: Another episode with the same name on disk
+- **WHEN** the built-in client has one name for the download and for one of another episode of the series, whatever its season, and has finished that one
+- **THEN** nothing is stopped, started or removed
+- **AND** if the list of that client can be read before the stop and not after it, the name still counts
 
 #### Scenario: Its import has failed
 - **WHEN** the history has the other download as failed, and Streamline does not say that it has no files
@@ -279,6 +294,19 @@ For every other value a `note` SHALL say it in words.
 Two torrents with one name on disk write to the same files, and removing one takes the other's. The
 server SHALL say so in the `note`, and as `same` or `unknown` in `shared_files`, when another download of the same movie or episode is in the queue
 and this cannot be ruled out, and as `imported` when only one that was imported before is concerned. Only Streamline's built-in client tells these names.
+
+Beside a download of another episode of the season of which nothing is known to be shared, the server SHALL NOT refuse. It SHALL
+say in the `note` which one may have lost files, and give `season` in `shared_files`, or in `also_shared` when
+`shared_files` has another value already. It SHALL NOT say so where that tells nothing: of an episode that was imported, of a
+failed download without files or that a later import has made up for, and where the names are known to differ.
+
+#### Scenario: Another episode of the season in a client that tells no names
+- **WHEN** it is in the queue, also finished or not readable, or its import has failed
+- **THEN** the download is cancelled or replaced, and the note has the ID of the other one and says that common files could not be ruled out
+
+#### Scenario: Before a replacement is chosen
+- **WHEN** the alternatives are asked for while another episode of the season is in the queue
+- **THEN** the note says that its files may go as well
 
 #### Scenario: Cancelling beside another download of the title
 - **WHEN** the names are not known and the other one is proved to be unfinished

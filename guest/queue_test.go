@@ -314,7 +314,7 @@ func TestCancelBesideAnother(t *testing.T) {
 		"its season":         {one, tv(8, "downloading", "season", 1, 0), `404 {"message":"x"}`, unchecked},
 		"its series":         {one, tv(8, "downloading", "series", 0, 0), `404 {"message":"x"}`, unchecked},
 		"scope not told":     {one, tv(8, "downloading", "", 1, 3), `404 {"message":"x"}`, unchecked},
-		"another episode":    {one, tv(8, "downloading", "episode", 1, 3), "", ""},
+		"another episode":    {one, tv(8, "downloading", "episode", 1, 3), "", "season"},
 		"another season":     {one, tv(8, "downloading", "season", 2, 0), "", ""},
 		"not read by itself": {film, unread(8, "New", "downloading", .1), fmt.Sprintf(named, "m"), ""},
 	} {
@@ -326,7 +326,7 @@ func TestCancelBesideAnother(t *testing.T) {
 		out, problem := newFake(t, answers).tool("cancel_download", `{"id":4,"confirm":true}`)
 		shared, _ := out["shared_files"].(string)
 		note, _ := out["note"].(string)
-		if problem != "" || out["status"] != "cancelled" || shared != tc.shared || strings.Contains(note, "Another download of this title") != (tc.shared != "") {
+		if problem != "" || out["status"] != "cancelled" || shared != tc.shared || strings.Contains(note, "Another download of this title") != (tc.shared == unchecked || tc.shared == same) {
 			t.Errorf("%s: got %v %q", name, out, problem)
 		}
 	}

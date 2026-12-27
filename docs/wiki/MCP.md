@@ -472,7 +472,8 @@ Without that proof the answer says that the download was not cancelled, and it g
 it was paused. If that fails too, the answer says that it may have been left paused, or may be running. One in an error may be left paused as well, and the answer says so. All this happens when Streamline cannot
 reach the client, the client answers slowly, or the torrent is no longer in it. In the last case an administrator can remove the entry in the web UI.
 
-**Another download of the same title**, that is of the same film or the same episode, or a season pack with that episode, may write to the same files, and these would go too. So nothing is removed beside one that has finished and is still in the queue
+**Another download of the same title**, that is of the same film or the same episode, or a season pack with that episode, may write to the same files, and these would go too. A release whose
+name has several episodes, such as `S02E07E08`, `S02E07-E08` or `S02E07-08`, is one of each of them. So nothing is removed beside one that has finished and is still in the queue
 (`NOT_CANCELLABLE`: it can go once the other one has been imported), nor beside one that is **not seen to be unfinished**, unless the names of their files are known to differ. The queue alone does not show it,
 as it repeats the last status and progress of a torrent that Streamline cannot read:
 
@@ -489,6 +490,13 @@ as it repeats the last status and progress of a torrent that Streamline cannot r
   tells only the second, so there every other failed download does.
 - It was **imported**: the download is removed, as the library has a file of its own. The torrent of the other one can lose the files that it shares; `shared_files` is then `imported`.
 - It left the queue during the call and is not in the history either, or the history cannot be read: nothing is removed. Try again.
+
+**Another episode of the same series** can have files in common with this one as well, when both torrents have one folder: a video with two episodes, or a small `Season.nfo`.
+
+- Streamline's built-in client tells the names on disk. So there all downloads of the series are compared, whatever their season, and one with the same name is treated like another download of the title.
+- With Transmission, qBittorrent and Deluge nobody can tell. The download is cancelled, as cancelling would be useless in a series otherwise, and `shared_files` is `season` if another episode of the season is in the queue, or its import
+  has failed and nothing was imported for it since. The `note` has its ID. The person decides whether that matters: normally each torrent has files of its own.
+  Nothing is said of episodes that were imported, as the library has them and nearly every series would bring the warning. Their torrents can lose a file that they share.
 
 All of this is looked at before the download is stopped and again right before the removal. If it fails then, the download goes on as before.
 
@@ -510,7 +518,8 @@ those first.
 happens while the download is being cancelled, the answer says that the torrent may have been left in the client, paused or running.
 
 If another download of the same movie or episode is in the queue, `shared_files` is `same`
-when their files are the same, or `unknown` when that could not be checked, see below. If there is none in the queue but one that was imported before, it is `imported`. A `note` says all of this in words.
+when their files are the same, or `unknown` when that could not be checked, see below. If there is none in the queue but one that was imported before, it is `imported`. If only another episode of
+the season may be concerned, it is `season`. When more than one of these holds, `shared_files` has the first and `also_shared` lists the others. A `note` says all of this in words.
 
 An answer counts only if it is Streamline's own, whether it says yes or no. If something else answers in its
 place, such as a proxy with its login page, a redirect or a 403 of its own, a start, a pause or a resume is
@@ -551,9 +560,9 @@ An error means that nothing was started and the old download runs on.
 
 What Streamline's API leaves open:
 
-- **Downloads of different episodes of a series are not compared.** If two torrents write into the same folder and have a file in common, removing one deletes that file
-  for the other too, also when that one has finished, and the answer does not warn. Streamline names the files of its built-in client only, and refusing beside every finished episode of the
-  series would make cancelling useless. See the known issues in the [README](../../README.md#known-issues-in-050).
+- **Whether downloads of different episodes share files is not known** with Transmission, qBittorrent and Deluge, as Streamline names the files of its built-in client only. If two torrents write into the same folder and have a file
+  in common, removing one deletes that file for the other too, also when that one has finished. The answer can only warn, see above.
+- The episodes in the name of a release are found in the usual forms with a season and an episode number. A torrent that holds more than its name says is not seen.
 - Between the proof and the removal, a moment later, another program can resume the torrent. If it finishes in that
   moment, its files are deleted. Another download of the title that writes to the same files can finish in that moment as well, and loses them. Streamline has no removal under a condition. Files in the
   library are not touched in any case.

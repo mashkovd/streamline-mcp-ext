@@ -3,6 +3,16 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org).
 
+## [0.5.1] - Unreleased
+
+### Fixed
+
+- Cancelling or replacing beside a download of another episode of the series. A release whose name has several episodes, such as `S02E07E08`,
+  `S02E07-E08` or `S02E07-08`, counts as a download of each of them. In Streamline's built-in client, which tells the names on disk, all downloads of the
+  series are compared. In both cases nothing is removed beside one that has finished or is not seen to be unfinished, as with one title.
+  With Transmission, qBittorrent and Deluge nobody can tell whether two episodes share a file: the download is cancelled, and the answer
+  (`shared_files` is `season`) and the card say what another one may have lost. ([#1](https://github.com/mashkovd/streamline-mcp-ext/issues/1))
+
 ## [0.5.0] - 2026-12-27
 
 First public release.

@@ -608,12 +608,15 @@ scenes["a role that is too low"] = async () => {
 // What the removal left behind stands next to it, from the codes and never from the words of the note.
 scenes["files of the same name"] = async () => {
   const gone = async (more, locale) => { const c = await card({cancel_download: a => { c.home.list = [two[0]]; return data({id: a.id, status: "cancelled", client_removal: "confirmed", note: "x", ...more}); }}, two, {locale}); const ru = locale === "ru-RU"; await c.act(ru ? "Удалить" : "Remove", 77); await c.act(ru ? "Да, удалить" : "Yes, remove"); return c; };
-  const c = await gone({shared_files: "unknown"}); has(c, "Removed from the queue. The title stays in the library. It could not be checked whether it wrote to the same files");
-  const e = await gone({shared_files: "same"}); has(e, "wrote to the same files as the other download of this title, so that one will probably fail"); hasNot(e, "could not be checked");
+  const c = await gone({shared_files: "unknown"}); has(c, "Removed from the queue. The title stays in the library. If another download of this film or series had the same files, it has lost them.");
+  const e = await gone({shared_files: "same"}); has(e, "wrote to the same files as the other download of this title, so that one will probably fail"); hasNot(e, "If another download");
+  // Another episode of the season, alone or beside another download of the title. What is the same for the person is said once.
+  for (const more of [{shared_files: "season"}, {shared_files: "unknown", also_shared: ["season"]}]) { const s = await gone(more); same(s.text().split("If another download of this film or series").length, 2); has(await gone(more, "ru-RU"), "Если у другой загрузки этого фильма или сериала были те же файлы, она их лишилась."); }
+  const both = await gone({shared_files: "imported", also_shared: ["season"]}); has(both, "An imported download of this title"); has(both, "If another download of this film or series");
   const f = await gone({shared_files: "imported"}); has(f, "An imported download of this title may have lost files it was sharing. The library has its own."); hasNot(f, "will probably fail"); has(await gone({shared_files: "imported"}, "ru-RU"), "могла потерять файлы для раздачи");
   hasNot(await gone({}), "the other download"); hasNot(await gone({}), "does not say");
-  const d = await card({download_alternatives: () => data({...offer, note: "Tell the user"}), replace_download: a => { d.home.list = [two[0], fresh88()]; return data({id: a.id, status: "replaced", download_id: 88, client_removal: "not_confirmed", shared_files: "unknown"}); }}); await d.act("Replace", 77); has(d, "does not say which files"); await d.pick(1); await d.press(d.go()); await d.pass(2200); has(d, "wrote to the same files as the other download");
-  await d.pass(20000); has(d, "wrote to the same files as the other download"); has(d, "does not say whether its client deleted"); same(d.writes().length, 1);
+  const d = await card({download_alternatives: () => data({...offer, note: "Tell the user"}), replace_download: a => { d.home.list = [two[0], fresh88()]; return data({id: a.id, status: "replaced", download_id: 88, client_removal: "not_confirmed", shared_files: "unknown"}); }}); await d.act("Replace", 77); has(d, "does not say which files"); await d.pick(1); await d.press(d.go()); await d.pass(2200); has(d, "had the same files, it has lost them");
+  await d.pass(20000); has(d, "had the same files, it has lost them"); has(d, "does not say whether its client deleted"); same(d.writes().length, 1);
   // The torrent and its files in the client.
   for (const [code, en, ru, tone] of [["not_confirmed", "does not say whether its client deleted the removed torrent and its files", "не сообщает, удалил ли клиент торрент", "ok"],
     ["files_pending", "Its files are not deleted yet", "Её файлы ещё не удалены", "warn"], ["still_in_client", "the removed torrent is still in the download client", "торрент остался в клиенте", "warn"], [undefined, "does not say whether its client", "не сообщает, удалил ли", "ok"], ["new", "does not say whether its client", "не сообщает, удалил ли", "ok"]]) {
@@ -822,7 +825,7 @@ scenes["the film card says what came of a change like the other card"] = async (
     c.home.list = []; await c.press(c.$("refresh")); has(c, "Not in the queue, its state is unknown"); has(c, "It is not known whether this change happened"); same(c.shows(), []);
   }
   for (const [code, says, tone] of [["not_confirmed", "does not say whether its client deleted", "ok"], ["still_in_client", "the removed torrent is still in the download client", "warn"], ["files_pending", "Its files are not deleted yet", "warn"], [undefined, "does not say whether its client deleted", "ok"]]) {
-    const c = await begun({answer: {cancel_download: a => { c.home.list = []; return data({id: a.id, status: "cancelled", client_removal: code, shared_files: "unknown"}); }}}); await c.act("Remove"); await c.act("Yes, remove"); has(c, says); has(c, "It could not be checked whether it wrote to the same files");
+    const c = await begun({answer: {cancel_download: a => { c.home.list = []; return data({id: a.id, status: "cancelled", client_removal: code, shared_files: "unknown"}); }}}); await c.act("Remove"); await c.act("Yes, remove"); has(c, says); has(c, "had the same files, it has lost them");
     const d = await begun({answer: {cancel_download: a => { d.home.list = []; return data({id: a.id, status: "cancelled", client_removal: code}); }}}); await d.act("Remove"); await d.act("Yes, remove"); same(d.$("list").querySelector(".seen").className, "seen " + tone);
   }
   // Confirmed, but the queue is slow.

@@ -307,7 +307,7 @@ func (h *host) unwanted(r *record, t target) (out map[string]string, blind bool,
 var notTheFilm = regexp.MustCompile(`(?i)(^|[^a-z])(trailer|teaser|featurette|sample)s?([^a-z]|$)`)
 
 func downloadAlternatives(h *host, a args) (any, error) {
-	r, _, err := h.running(a.id("id"), notReplaceable, time.Time{})
+	r, q, err := h.running(a.id("id"), notReplaceable, time.Time{})
 	if err != nil {
 		return nil, err
 	}
@@ -392,6 +392,9 @@ func downloadAlternatives(h *host, a args) (any, error) {
 		out["note"] = notReplaceable + why
 	} else if h.torrents().name(*r) == "" {
 		out["note"] = "Tell the user before they choose: Streamline does not say which files this download writes. If the chosen release has files of the same name, replacing the download removes them too, and the new one may fail."
+		if (&rivalry{}).season(r, q, torrents{}) != "" {
+			out["note"] = out["note"].(string) + " The same goes for the downloads of other episodes of this season."
+		}
 	}
 	if blind {
 		out["blocklist_note"] = "This version of Streamline does not tell which releases are blocked. One that was blocked more than 30 days ago can be among these."
@@ -435,8 +438,8 @@ func replaceDownload(h *host, a args) (any, error) {
 	if before, err = others.look(h, old, before); err != nil {
 		return nil, because("nothing was changed", err)
 	}
-	if len(others.near(old, before)) > 0 {
-		if d := others.endangers(old, before, h.torrents(), 0); d != nil && d.final {
+	if len(others.near(old, before, kinds)) > 0 {
+		if d := others.endangers(old, before, others.torrents(h), 0); d != nil && d.final {
 			return nil, errors.New(notReplaceable + d.why + "; nothing was changed")
 		} else if d != nil {
 			return nil, errors.New("nothing was changed: " + d.why)
@@ -491,7 +494,7 @@ func replaceDownload(h *host, a args) (any, error) {
 	if why := old.unfinished(); why != "" {
 		return kept(why)
 	}
-	if _, why := shareFiles(old, q, h.torrents()); why != "" {
+	if _, why := shareFiles(old, q, others.torrents(h)); why != "" {
 		return kept(why)
 	}
 	gone, known, err := h.cancel(old, q, kinds, created, others)
@@ -502,7 +505,7 @@ func replaceDownload(h *host, a args) (any, error) {
 	} else if err != nil && known {
 		return kept(err.Error())
 	} else if err != nil {
-		shared := sharedNotes[gone.shared]
+		shared := strings.Join(gone.risks(), " ")
 		if shared != "" {
 			shared = " If the old one was cancelled: " + shared
 		}
@@ -512,6 +515,60 @@ func replaceDownload(h *host, a args) (any, error) {
 	gone.tell(m)
 	return m, nil
 }
+
+// episodeList finds the episodes that a release names: S02E07E08, S02E07-E08, S02E07-08, S02E07 + S02E08, 2x07-08.
+// A dash means all from the first to the last. A number alone counts only right after a dash and with no letter or
+// digit behind it, so S02E07-1080p and S02E07-10bit name one episode.
+var (
+	episodeList = regexp.MustCompile(`(?i)(?:^|[^\pL\pN])(?:S(\d{1,3})[ ._-]?E|(\d{1,2})x)(\d{1,4})((?:[ ._]?[-–+&,]?[ ._]?(?:S\d{1,3})?E\d{1,4}|[-–](?:\d{1,2}x)?\d{1,3}\b|x\d{2}\b)*)`)
+	nextEpisode = regexp.MustCompile(`(?i)([-–]?)[ ._]?(?:S(\d{1,3})E|(\d{1,2})x|[Ex])?(\d{1,4})`)
+)
+
+type place struct{ season, episode int }
+
+// episodes are those that the download of an episode is known to hold: the one that it is filed under, and those
+// that its release names.
+func (r record) episodes() map[place]bool {
+	filed := place{int(r.Episode.Season), int(r.Episode.Episode)}
+	all := map[place]bool{filed: true}
+	number := func(s string) int { n, _ := strconv.Atoi(s); return n }
+	for _, m := range episodeList.FindAllStringSubmatch(r.Title, -1) {
+		at := place{number(m[1] + m[2]), number(m[3])}
+		named := []place{at}
+		for _, m := range nextEpisode.FindAllStringSubmatch(m[4], -1) {
+			next := place{at.season, number(m[4])}
+			if season := m[2] + m[3]; season != "" {
+				next.season = number(season)
+			}
+			for i := at.episode + 1; m[1] != "" && next.season == at.season && i < next.episode; i++ {
+				named = append(named, place{at.season, i})
+			}
+			at = next
+			named = append(named, at)
+		}
+		// 2x07 is an episode only if this download is filed under it: 5.1x264 and 16x9 look the same.
+		if m[1] == "" && !slices.Contains(named, filed) {
+			continue
+		}
+		for _, at := range named {
+			all[at] = true
+		}
+	}
+	return all
+}
+
+// sibling says that another download is of the same series.
+func (r record) sibling(o record) bool {
+	return r.ID != o.ID && r.Episode != nil && o.Episode != nil && r.Episode.Series != 0 && r.Episode.Series == o.Episode.Series
+}
+
+// touches says that a removal of this download concerns another one: it can hold the same movie or episode, or it is
+// one of the same series that is known to have the same torrent or files of the same name.
+func (r record) touches(o record, own torrents) bool {
+	return r.rivals(o) || r.sibling(o) && (r.sameTorrent(o) || own.name(r) != "" && strings.EqualFold(own.name(r), own.name(o)))
+}
+
+func (r record) sameTorrent(o record) bool { return r.Hash != "" && strings.EqualFold(r.Hash, o.Hash) }
 
 // rivals says that another download can hold the same movie or episode.
 func (r record) rivals(o record) bool {
@@ -525,6 +582,14 @@ func (r record) rivals(o record) bool {
 	}
 	a, b := r.Episode, o.Episode
 	whole := func(scope string) bool { return scope != "episode" && scope != "season" } // or not told
-	return whole(a.Scope) || whole(b.Scope) ||
-		a.Season == b.Season && (a.Scope == "season" || b.Scope == "season" || a.Episode == b.Episode)
+	if whole(a.Scope) || whole(b.Scope) || a.Season == b.Season && (a.Scope == "season" || b.Scope == "season") {
+		return true
+	}
+	others := o.episodes()
+	for at := range r.episodes() {
+		if others[at] {
+			return true
+		}
+	}
+	return false
 }

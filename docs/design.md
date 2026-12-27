@@ -168,6 +168,11 @@ extension, see the [guide](wiki/MCP.md).
 - Names on disk are known for the built-in client only (`GET /torrents`, 404 without it). Beside another download of the title that has finished nothing is removed
   unless the names are known to differ: that one may be all there is of the title. Beside one that is still running a replacement spares the old download when the names are the same or that client's
   list cannot be read. When they are only not told, it goes on and says so, since cancelling later would remove the same files.
+- Downloads of other episodes are compared by what is known: the episodes in the name of the release, the hash of the torrent, and in the built-in client the name on disk. These lead to the same refusals as one title. For the rest
+  there is only a warning. A refusal beside every finished episode would leave nobody a way to cancel in a series that is loading, and the names of releases do not help: the case that was seen had two unlike ones and one folder.
+  - It is left out where it tells nothing: names that are known to differ, an imported episode, a failed one that has left no files or that a later download has made up for. Otherwise nearly every cancellation in a series would bring it, and nobody would read it.
+  - A dash in a name counts as a range only before an episode number, or before a number of its own of up to three digits, so `S02E07-1080p` and `S02E07-10bit` are one episode. A wrong reading costs a refusal, not a file.
+  - If the built-in client's list cannot be read a second time, the names from the first reading stay: they do not change, and forgetting them would turn a refusal into a warning.
 - One that has left the queue is looked up in the history, always after the queue, so that one that moves in between is not missed. The first look reads all of it, the later ones what has changed since the call began.
   - A failed import leaves its files, and Streamline 4.3.0 says so with `retryable`. It is false as well once a person has blocked the release (`blocked_reason` `by_hand`), and that deletes nothing, so false counts only without
     that. 4.2.0 has no `retryable`; there only the words "rejected by user" say that the torrent was removed. Anything else is not known, and nothing is removed.

@@ -252,7 +252,8 @@ Set a new setting only after the new version is in place: the extension does not
 
 - Films and series only: no music, no books. Their downloads are only counted, without their titles, and cannot be paused or cancelled here.
 - With Transmission, qBittorrent and Deluge a download that is paused runs for about two seconds when it is cancelled: only that proves that it is unfinished. What cannot be proved is not cancelled, such as most downloads whose error stays.
-- Nothing is cancelled or replaced beside another download of the same film or episode that has finished, that is not seen to be unfinished (paused, stalled or not readable), or whose import has failed. Only a speed in the queue shows that one is unfinished, except in the built-in client, which can be asked. If two of them get no data, one has to be removed in the download client or in Streamline's web UI.
+- Nothing is cancelled or replaced beside another download of the same film or episode that has finished, that is not seen to be unfinished (paused, stalled or not readable), or whose import has failed. Only a speed in the queue shows that one is unfinished, except in the built-in client, which can be asked. If two of them get no data, one has to be removed in the download client or in Streamline's web UI. The same holds beside a release whose name has that episode among others (`S02E07E08`), and in the built-in client beside any download of the series with the same name on disk.
+- Whether downloads of **different episodes** share files is not known with Transmission, qBittorrent and Deluge. The download is cancelled all the same, and the answer and the card warn if another episode of the season is in the queue or its import has failed. If two torrents of a series write into one folder and have a file in common, even a small one such as `Season.nfo`, the other one loses it.
 - With these clients it cannot be told whether they really deleted the torrent and its files. The answer says so in `client_removal`.
 - Nothing above the [size limit](#size-limit) is started, nor a release whose size is not known.
 - Films need a TMDB ID and series a TVDB ID.
@@ -264,11 +265,8 @@ Set a new setting only after the new version is in place: the extension does not
 
 The [guide](docs/wiki/MCP.md#limits) has the rest.
 
-### Known issues in 0.5.0
+### Known issues
 
-Found in the last review before the release and seen in the stand. In the first two a download can lose files that it has loaded; do not cancel or replace anything in these cases.
-
-- **Downloads of different episodes are not compared.** If two torrents of one series write into the same folder and have a file in common, cancelling or replacing one deletes that file for the other too, also when the other has finished, and no answer warns of it. On Streamline 4.3.0 this was seen with a small extra file such as `Season.nfo`; on 4.2.0 also with a video that holds two episodes, when two different torrents of it are loaded, one for each episode. A season pack is compared with every episode of its season.
 - **The card of a film can take another download for its own.** That needs somebody who, while the start is being answered, removes the new download and starts the very same release again. Pause, Resume and Remove in the card then act on that second one.
 - **"Nothing was started" or "nothing was changed" can be wrong behind a proxy** that lets a change through and then answers with a page that looks like Streamline's own, or with Streamline's refusal code `grab_rejected`. Look at the queue before you try again.
 - A replacement beside a download that was imported before gives the general note about shared files, not the one about the imported download.

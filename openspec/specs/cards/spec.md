@@ -117,6 +117,14 @@ download.
 - **WHEN** a season pack was started and the answer names no ID
 - **THEN** the card shows the whole queue and says that a pack that was loading already takes in the new episodes
 
+### Requirement: What another download may have lost
+After a removal or a replacement the card SHALL say what the answer says of the files of other downloads, also when that is
+more than one thing, and each thing once.
+
+#### Scenario: Another episode of the season
+- **WHEN** the answer has `season` in `shared_files` or in `also_shared`
+- **THEN** the card says that another download of the film or series may have lost files
+
 ### Requirement: Refusals are said in the words of the card
 A card SHALL say that nothing was changed only when the answer says so. A refusal beside another
 download of the title SHALL be said in a short text in the language of the card, with the ID of the

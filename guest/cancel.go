@@ -26,7 +26,8 @@ import (
 //     beginning, and a finished torrent looks unfinished for that long.
 //
 // The other downloads of the same title are judged as strictly, as theirs may be the same files:
-// see beside. That includes those that have left the queue, see rivalry.
+// see beside. That includes those that have left the queue, see rivalry, and in the built-in client those of the whole
+// series that have the same name on disk. With other clients nobody can tell that of another episode: see season.
 //
 // What stays open: between the proof and the removal, another program can resume the torrent and
 // it can finish, and so can another download of the title. Streamline has no removal under a condition.
@@ -62,6 +63,7 @@ var clientNotes = map[string]string{
 const (
 	sameFiles   = "same"
 	maybeShared = "unknown"
+	ofSeason    = "season"   // not known either, and it is of another episode
 	oldFiles    = "imported" // only those of one that was imported before, which the library has too
 )
 
@@ -73,7 +75,19 @@ var sharedNotes = map[string]string{
 
 type removal struct {
 	client string
-	shared string // "" when no other download can have lost its files
+	shared string // "" when no other download of the title can have lost its files
+	season string // names the downloads of other episodes of the season that may have, "" for none
+}
+
+// risks says in words whose files may have gone as well.
+func (g removal) risks() (all []string) {
+	if words := sharedNotes[g.shared]; words != "" {
+		all = append(all, words)
+	}
+	if g.season != "" {
+		all = append(all, "Streamline does not say whether "+g.season+" had files in common with this one. If so, these are gone: tell the user.")
+	}
+	return all
 }
 
 // tell puts it into an answer: codes for the cards, words for everybody else.
@@ -83,17 +97,30 @@ func (g removal) tell(answer map[string]any) {
 	if words := clientNotes[g.client]; words != "" {
 		note = append(note, words)
 	}
-	if g.shared != "" {
-		answer["shared_files"] = g.shared
-		words := sharedNotes[g.shared]
-		if g.shared != oldFiles {
-			words = "Another download of this title is in the queue. " + words
+	if codes := g.codes(); len(codes) > 0 {
+		answer["shared_files"] = codes[0]
+		if len(codes) > 1 {
+			answer["also_shared"] = codes[1:]
 		}
-		note = append(note, words)
 	}
+	if g.shared == sameFiles || g.shared == maybeShared {
+		note = append(note, "Another download of this title is in the queue.")
+	}
+	note = append(note, g.risks()...)
 	if len(note) > 0 {
 		answer["note"] = strings.Join(note, " ")
 	}
+}
+
+// codes are the same for the cards, the gravest first.
+func (g removal) codes() (all []string) {
+	if g.shared != "" {
+		all = append(all, g.shared)
+	}
+	if g.season != "" {
+		all = append(all, ofSeason)
+	}
+	return all
 }
 
 const lostTorrent = ". If its torrent is no longer in that client, an administrator can remove the entry in Streamline's web UI"
@@ -193,8 +220,10 @@ func (h *host) cancel(r *record, q queue, kinds clientKinds, fresh uint32, other
 		}
 		// What Streamline's own client tells is read anew for the look before the removal, unless it
 		// has none of the others: nothing needless is to stand between the proof and that.
-		if near := others.near(r, q); !asked && len(near) > 0 || asked && slices.ContainsFunc(near, kinds.builtin) {
-			own, asked = h.torrents(), true
+		if near := others.near(r, q, kinds); !asked && len(near) > 0 || asked && slices.ContainsFunc(near, func(o record) bool {
+			return kinds.builtin(o) && (r.touches(o, own) || q.find(o.ID) != nil)
+		}) {
+			own, asked = others.torrents(h), true
 		}
 		if d := others.endangers(r, q, own, fresh); d != nil && d.final {
 			return errors.New(notCancellable + d.why)
@@ -208,6 +237,7 @@ func (h *host) cancel(r *record, q queue, kinds clientKinds, fresh uint32, other
 		if gone.shared == "" && others.seeds(r, own, kinds) {
 			gone.shared = oldFiles
 		}
+		gone.season = others.season(r, q, own)
 		return nil
 	}
 	if err := share(); err != nil {
@@ -612,12 +642,28 @@ func beside(old, o record, own torrents) neighbour {
 	return unsure
 }
 
-// rivalry is what one call has seen of the other downloads of a title. The queue does not
+// rivalry is what one call has seen of the other downloads of a title and of its series. The queue does not
 // show one that has ended, and its files can be there all the same: Streamline leaves those of a
 // failed import where they are, and a torrent that was imported goes on being shared.
 type rivalry struct {
 	past   map[uint32]record // from the history; nil before the first look
-	queued map[uint32]bool   // those that the queue had at some look
+	queued map[uint32]record // those that the queue had at some look
+	own    torrents          // as read last
+}
+
+// torrents reads what Streamline's own client has. If it cannot be read any more, the names stay known, as they do not
+// change, and nothing else does.
+func (v *rivalry) torrents(h *host) torrents {
+	now := h.torrents()
+	if now.unread != nil && v.own.list != nil {
+		now.list = maps.Clone(v.own.list)
+		for hash, t := range now.list {
+			t.Progress = nil
+			now.list[hash] = t
+		}
+	}
+	v.own = now
+	return now
 }
 
 // look reads what the history has of them. q must have been read before, so that one that has
@@ -626,14 +672,15 @@ type rivalry struct {
 func (v *rivalry) look(h *host, old *record, q queue) (queue, error) {
 	first := v.past == nil
 	if first {
-		v.past, v.queued = map[uint32]record{}, map[uint32]bool{}
+		v.past, v.queued = map[uint32]record{}, map[uint32]record{}
 	}
 	recent, now := h.started.Add(-time.Minute), map[uint32]bool{}
+	near := func(o record) bool { return old.rivals(o) || old.sibling(o) }
 	err := h.history(func(r record) bool {
 		if !first && r.UpdatedAt != nil && r.UpdatedAt.Before(recent) {
 			return false
 		}
-		if old.rivals(r) {
+		if near(r) {
 			v.past[r.ID], now[r.ID] = r, true
 		}
 		return true
@@ -644,29 +691,69 @@ func (v *rivalry) look(h *host, old *record, q queue) (queue, error) {
 	}
 	q.Items = slices.Clone(q.Items)
 	q.Items = slices.DeleteFunc(q.Items, func(o record) bool {
-		if old.rivals(o) {
-			v.queued[o.ID] = true
+		if near(o) {
+			v.queued[o.ID] = o
 		}
 		return now[o.ID]
 	})
 	return q, nil
 }
 
-// near are all others that are known, in the queue or not.
-func (v *rivalry) near(old *record, q queue) (all []record) {
-	for _, o := range q.Items {
-		if old.rivals(o) {
+// near are all others that are known, in the queue or not, whose files can be compared or have to be: those of the
+// title, and of its series those with the same torrent or in Streamline's own client, if that has this one too.
+func (v *rivalry) near(old *record, q queue, kinds clientKinds) (all []record) {
+	for _, o := range slices.AppendSeq(slices.Clone(q.Items), maps.Values(v.past)) {
+		if old.rivals(o) || old.sibling(o) && (old.sameTorrent(o) || kinds.builtin(*old) && kinds.builtin(o)) {
 			all = append(all, o)
 		}
 	}
-	return slices.AppendSeq(all, maps.Values(v.past))
+	return all
 }
 
 // seeds says that one that was imported may still be shared from files that go with this one's.
 func (v *rivalry) seeds(old *record, own torrents, kinds clientKinds) bool {
 	for _, o := range v.past {
 		_, there := own.list[strings.ToLower(o.Hash)]
-		if o.imported() && beside(*old, o, own) != apart && (there || own.unread != nil || !kinds.builtin(o)) {
+		if o.imported() && old.touches(o, own) && beside(*old, o, own) != apart && (there || own.unread != nil || !kinds.builtin(o)) {
+			return true
+		}
+	}
+	return false
+}
+
+// season names the downloads of other episodes of the season that may have had files in common with this one, "" for
+// none. Nobody can tell that of most clients, and to refuse beside every one of them would make cancelling useless.
+//
+// It is only said where something can be lost: not of those that were imported, which are in the library and which
+// nearly every series has, not of an import that failed and was made up for since, and not where names are known.
+func (v *rivalry) season(old *record, q queue, own torrents) string {
+	var ids []uint32
+	see := func(o record) {
+		if old.sibling(o) && !old.touches(o, own) && o.Episode.Season == old.Episode.Season && beside(*old, o, own) != apart {
+			ids = append(ids, o.ID)
+		}
+	}
+	for _, o := range q.Items {
+		see(o)
+	}
+	for _, o := range v.past {
+		if q.find(o.ID) == nil && !o.imported() && !o.fileless() && !v.madeUp(o) {
+			see(o)
+		}
+	}
+	switch len(ids) {
+	case 0:
+		return ""
+	case 1:
+		return fmt.Sprintf("download %d, of another episode of this season,", ids[0])
+	}
+	return fmt.Sprintf("%d downloads of other episodes of this season", len(ids))
+}
+
+// madeUp says that a later download has brought the episode of one that failed into the library.
+func (v *rivalry) madeUp(failed record) bool {
+	for _, o := range v.past {
+		if o.imported() && failed.UpdatedAt != nil && o.Imported.After(*failed.UpdatedAt) && failed.rivals(o) {
 			return true
 		}
 	}
@@ -687,7 +774,7 @@ func (r record) imported() bool { return r.Status == "completed" && r.Imported !
 // that the files may be shared.
 func (v *rivalry) endangers(old *record, q queue, own torrents, fresh uint32) (d *danger) {
 	for _, o := range q.Items {
-		if !old.rivals(o) {
+		if !old.touches(o, own) {
 			continue
 		}
 		switch state := beside(*old, o, own); {
@@ -705,33 +792,33 @@ func (v *rivalry) endangers(old *record, q queue, own torrents, fresh uint32) (d
 	// In the order of their IDs, so that the same state gives the same answer.
 	for _, id := range slices.Sorted(maps.Keys(v.past)) {
 		o := v.past[id]
-		if state := beside(*old, o, own); d == nil && !o.imported() && !o.fileless() && state != apart && state != unfinished {
+		if state := beside(*old, o, own); d == nil && old.touches(o, own) && !o.imported() && !o.fileless() && state != apart && state != unfinished {
 			d = &danger{fmt.Sprintf(failedBeside, id), false}
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(v.queued)) {
-		if _, ended := v.past[id]; d == nil && !ended && q.find(id) == nil {
+		if _, ended := v.past[id]; d == nil && old.touches(v.queued[id], own) && !ended && q.find(id) == nil {
 			d = &danger{fmt.Sprintf(leftBeside, id), false}
 		}
 	}
 	return d
 }
 
-// shareFiles looks for another download of the same title in the queue whose files would go
-// with this one's: two torrents of one name write to one place. why is a reason to spare this one.
+// shareFiles looks for another download in the queue whose files would go with this one's: of the same title,
+// or of its series if the names are known. Two torrents of one name write to one place. why is a reason to spare this one.
 func shareFiles(old *record, q queue, own torrents) (shared, why string) {
-	if !slices.ContainsFunc(q.Items, old.rivals) {
+	if !slices.ContainsFunc(q.Items, func(o record) bool { return old.touches(o, own) }) {
 		return "", ""
 	}
 	if own.unread != nil {
 		return maybeShared, "the torrents of the built-in client could not be read"
 	}
 	for _, r := range q.Items {
-		if !old.rivals(r) {
+		if !old.touches(r, own) {
 			continue
 		}
 		a, b := own.name(*old), own.name(r)
-		if a == "" || b == "" {
+		if (a == "" || b == "") && !old.sameTorrent(r) {
 			shared = maybeShared
 		} else if strings.EqualFold(a, b) {
 			return sameFiles, "both write to files of the same name, so removing one would take the other one's files"

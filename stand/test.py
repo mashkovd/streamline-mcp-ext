@@ -1616,6 +1616,100 @@ def out_of_the_queue(h, _):
 
 
 @scenario
+def other_episodes(h, hosts):
+    """Another episode of the series may share files. What is known counts like another download of the title, what is not known is said."""
+    where, common = {'series_id': ensure_series(h, 81189), 'season': 2}, ('Season.nfo', 10**6)
+
+    def begin_episode(h, episode, title):
+        title = f'Breaking Bad {title} 1080p BluRay x264-STAND'
+        pick = offer(h, 'search_series_releases', {**where, 'series_id': ensure_series(h, 81189), 'episode': episode}, h.fakes.release(title, 10**9))[title]['id']
+        a = call(h, 'start_series_download', {'choice_id': pick, 'confirm': True})
+        assert a.ok and a.data.get('download_id'), a
+        return next(q for q in fresh_queue(h) if q['id'] == a.data['download_id'])
+
+    def both(name, first='S02E07'):
+        """Two episodes in one folder, with one file that both torrents have."""
+        alone(h)
+        all = []
+        for n, title in ((7, first), (8, 'S02E08')):
+            r = f'Breaking Bad {title} 1080p BluRay x264-STAND'
+            files = [(f'Breaking.Bad.S02E{n:02}.1080p.mkv', 999 * 10**6), common]
+            release = h.fakes.release('Breaking.Bad.S02.' + name, 10**9, files)
+            release['title'] = r
+            pick = offer(h, 'search_series_releases', {**where, 'episode': n}, release)[r]['id']
+            a = call(h, 'start_series_download', {'choice_id': pick, 'confirm': True})
+            assert a.ok, a
+            all.append(next(q for q in fresh_queue(h) if q['id'] == a.data['download_id']))
+        a, b = [{f['name'] for f in h.fakes.torrents[d['torrent_hash']]['files']} for d in all]
+        assert len(a & b) == 1 and a != b, (a, b)
+        return *all, h.fakes.torrents[all[1]['torrent_hash']]
+
+    def finish(t):
+        t.update(status=6, percentDone=1, leftUntilDone=0, rateDownload=0, eta=-1)
+
+    def end(d, status):
+        finish(h.fakes.torrents[d['torrent_hash']])
+        with h.core_db() as db:
+            db.execute("update download_records set status=?, save_path='/somewhere', failure_reason=?, imported_at=case when ?='completed' then update_time end where id=?",
+                       (status, 'import: permission denied' if status == 'failed' else '', status, d['id']))
+
+    def cancelled(d, h=h):
+        return call(h, 'cancel_download', {'id': d['id'], 'confirm': True}, 'admin')
+
+    def deleted(d):
+        return (d['torrent_hash'], True) in h.fakes.removed
+    for name, change in (('running', None), ('finished', lambda d: finish(h.fakes.torrents[d['torrent_hash']])), ('finished and not readable', lambda d: (finish(h.fakes.torrents[d['torrent_hash']]), h.fakes.hidden.add(d['torrent_hash']))), ('failed', lambda d: end(d, 'failed'))):
+        old, other, t = both(name[:4].upper() + str(len(name)))
+        if change:
+            change(other)
+        a = cancelled(old)
+        h.fakes.hidden.clear()
+        check(f'another episode of the season is {name}: cancelled, and says that common files could not be ruled out', a.ok and a.data['shared_files'] == 'season' and says(a, f"does not say whether download {other['id']}, of another episode of this season, had files in common") and deleted(old), a)
+    old, other, t = both('IMPORTED')
+    end(other, 'completed')
+    a = cancelled(old)
+    check('it was imported: nothing is said, as the library has it', a.ok and 'shared_files' not in a.data and deleted(old), a)
+
+    old, other, t = both('SWAP')
+    a = alternatives(h, old['id'], h.fakes.release('Breaking Bad S02E07 1080p BluRay x264-OTHER', 10**9))
+    check('the same is said before a replacement is chosen', a.ok and says(a, 'The same goes for the downloads of other episodes of this season'), a)
+    a = call(h, 'replace_download', {'id': old['id'], 'choice_id': a.data['releases'][0]['id'], 'confirm': True}, 'admin')
+    check('and after it', a.ok and a.data['status'] == 'replaced' and a.data['shared_files'] == 'unknown' and a.data['also_shared'] == ['season'] and says(a, f"download {other['id']}, of another episode"), a)
+
+    # The name of the release says that it has both episodes.
+    for name, change, why in (('has finished', finish, '^NOT_CANCELLABLE: another download of this title has finished'), ('is not seen to be unfinished', lambda t: t.update(rateDownload=0, eta=-1), 'does not show for certain')):
+        other, old, _ = both('PAIR' + str(len(name)), 'S02E07E08')
+        t = h.fakes.torrents[other['torrent_hash']]
+        offered = alternatives(h, old['id'], h.fakes.release('Breaking Bad S02E08 1080p BluRay x264-OTHER', 10**9)).data['releases'][0]['id']
+        change(t)
+        adds = h.fakes.adds
+        a, b = cancelled(old), call(h, 'replace_download', {'id': old['id'], 'choice_id': offered, 'confirm': True}, 'admin')
+        check(f'a release of both episodes, filed under the other one, {name}: neither cancelled nor replaced', a.failed and says(a, why) and b.failed and says(b, 'nothing was changed') and not deleted(old) and h.fakes.adds == adds and h.fakes.torrents[old['torrent_hash']]['status'] == 4, (a, b))
+    t.update(status=4, rateDownload=1000, eta=100)
+    a = cancelled(old)
+    check('and once it shows a speed: cancelled', a.ok and a.data['shared_files'] == 'unknown' and deleted(old), a)
+    alone(h)
+
+    # The built-in client tells the names on disk, also those of another season.
+    h = hosts['builtin']
+    old, other = [begin_episode(h, n, f'S02E{n:02}') for n in (7, 8)]
+    a = cancelled(begin_episode(h, 9, 'S02E09'), h)
+    check('the built-in client has other names for the other episodes: cancelled, and nothing is said', a.ok and 'shared_files' not in a.data, a)
+    listed = h.rest('GET', '/torrents')[1]
+
+    def alike(**state):
+        return dict(code=200, body=json.dumps({**listed, 'items': [{**t, 'name': 'one name', **(state if t['hash'] == other['torrent_hash'] else {})} for t in listed['items']]}))
+    mark = len(h.proxy.log)
+    with h.proxy.fault('/torrents$', **alike(status='seeding', progress=1, size=9)):
+        a = cancelled(old, h)
+    check('it has one name for both and has finished the other one: not cancelled, and not stopped', a.failed and says(a, '^NOT_CANCELLABLE: another download') and not h.proxy.since(mark, '^DELETE|/pause$'), a)
+    with h.proxy.fault('/torrents$', **alike(status='stalled', progress=.4, size=9)):
+        a = cancelled(old, h)
+    check('one name, and the other one is unfinished: cancelled, and says that they shared the files', a.ok and a.data['shared_files'] == 'same', a)
+    assert h.rest('DELETE', f"/activity/queue/{other['id']}")[0] == 204
+
+
+@scenario
 def packs(h, _):
     """With download.selective_files, on by itself since 4.3.0, Streamline loads only the wanted episodes of a season pack, and a second start of it joins that download."""
     sid, title = ensure_series(h, 79126), 'The Wire S01 1080p BluRay x264-PACK'
