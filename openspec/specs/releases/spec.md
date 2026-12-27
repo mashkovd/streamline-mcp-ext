@@ -91,7 +91,14 @@ seconds that Streamline gives a call, see `streamline-access`.
 
 ### Requirement: The download is named only when it is certain
 Streamline does not say which download a start has made. The server SHALL look for it in the queue
-and the history and give `download_id` only when exactly one new record fits.
+and the history and give `download_id` only when exactly one new record fits. A record that was created after Streamline
+answered the start SHALL NOT fit. When the answer has only a date in whole seconds, as for a season or an episode, a record of
+that same second fits. When it has none, no record fits.
+
+#### Scenario: Started again by somebody else
+- **WHEN** the new download is removed and the same release is started again before the answer to the first start arrives
+- **THEN** the answer says that the download was started and leaves `download_id` out, so that the card offers no change of the other one
+- **AND** a replacement keeps the old download
 
 #### Scenario: Two downloads of one name
 - **WHEN** more than one new record fits, or one of the lists cannot be read

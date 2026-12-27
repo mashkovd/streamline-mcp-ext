@@ -172,20 +172,20 @@ func TestClientDocument(t *testing.T) {
 		`<html>`: false,
 	} {
 		var asked string
-		o := &oauth{server: &server{fetch: func(_, url string, headers map[string][]string, _ []byte) (int, []byte, error) {
+		o := &oauth{server: &server{fetch: func(_, url string, headers map[string][]string, _ []byte) (int, map[string][]string, []byte, error) {
 			asked = url
 			if len(headers) != 1 {
 				t.Errorf("sent %v", headers)
 			}
-			return 200, []byte(answer), nil
+			return 200, nil, []byte(answer), nil
 		}}}
 		if _, err := o.client("https://c.test/x.json"); (err == nil) != want || asked != "https://c.test:443/x.json" {
 			t.Errorf("%s: %v, asked %s", answer, err, asked)
 		}
 	}
-	o := &oauth{server: &server{fetch: func(_, url string, _ map[string][]string, _ []byte) (int, []byte, error) {
+	o := &oauth{server: &server{fetch: func(_, url string, _ map[string][]string, _ []byte) (int, map[string][]string, []byte, error) {
 		t.Errorf("asked %s", url)
-		return 0, nil, nil
+		return 0, nil, nil, nil
 	}}}
 	for _, id := range []string{"https://c.test", "https://c.test/", "https://c.test:8443/x", "https://u@c.test/x", "https://c.test/x?y", "https://c.test/x#y", "https:///x"} {
 		if _, err := o.client(id); err == nil {

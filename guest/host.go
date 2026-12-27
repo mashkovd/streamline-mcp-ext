@@ -30,6 +30,7 @@ type host struct {
 	limit                        sizeLimit
 	user                         uint32 // whose key it is
 	conn                         *connection
+	date                         time.Time // of the last answer, by the clock of Streamline; zero if it had none
 }
 
 // hostError is an answer other than 2xx, or no usable answer: status 0 means
@@ -163,7 +164,8 @@ func (h *host) call(method, path string, in, out any) error {
 		}
 		headers["Content-Type"] = []string{"application/json"}
 	}
-	status, answer, err := h.fetch(method, h.base+path, headers, body)
+	status, got, answer, err := h.fetch(method, h.base+path, headers, body)
+	h.date = dated(got)
 	if err != nil {
 		return &hostError{}
 	}
@@ -194,6 +196,17 @@ func (h *host) call(method, path string, in, out any) error {
 		return errUnreadable
 	}
 	return nil
+}
+
+// dated is when an answer was sent, in whole seconds. If something in between has added a date of its
+// own, the earliest one counts.
+func dated(headers map[string][]string) (first time.Time) {
+	for _, v := range header(headers, "Date") {
+		if at, err := time.Parse("Mon, 02 Jan 2006 15:04:05 GMT", v); err == nil && (first.IsZero() || at.Before(first)) {
+			first = at
+		}
+	}
+	return first
 }
 
 // errNoRoute is the answer to a request that Streamline does not know. It has no 404

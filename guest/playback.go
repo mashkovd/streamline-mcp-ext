@@ -589,7 +589,7 @@ func (j *jellyfin) get(path string, q url.Values, out any) error {
 		return jellyfinError{jellyTooSlow}
 	}
 	// Jellyfin 12 takes the first header only, older servers of its family the second.
-	status, body, err := j.fetch("GET", j.base+path+"?"+q.Encode(), map[string][]string{
+	status, _, body, err := j.fetch("GET", j.base+path+"?"+q.Encode(), map[string][]string{
 		"Accept": {"application/json"}, "Authorization": {`MediaBrowser Token="` + j.key + `"`}, "X-Emby-Token": {j.key},
 	}, nil)
 	switch {

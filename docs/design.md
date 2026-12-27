@@ -114,6 +114,11 @@ extension, see the [guide](wiki/MCP.md).
 - Series are identified by TVDB, because that is what Streamline's REST takes to add one.
 - Adding takes two requests, since REST has no way to add a title unmonitored.
 - The start does not name its download. The new record is looked for by title, target and time, and one that is not certain is not named.
+  - It must have been created before the start was answered. Otherwise somebody who removes the new download and starts the same release while the answer is on its way leaves one match, the wrong one.
+    For a movie `dispatched_at` is that moment: Streamline takes it right after it has made the record, from the same clock, and both have microseconds at least.
+  - The start of a season or an episode is answered without a body. There the `Date` of the answer counts, also from Streamline's clock, plus the rest of its second, since most
+    records are made in the same second. What is left open is a removal and a second start within that second. The moment at which the answer arrives would leave open however long it takes.
+  - Of two dates, as a program in between may add its own, the earlier one counts. Without a date nothing is named: Streamline always sends it.
 - `seeders` is 0 in REST for "none" and for "not told"; `no_seeders` tells them apart.
 - The poster of a movie comes from `GET /search/movie` only, which asks TMDB. After a release search it is not asked again, because a silent TMDB would
   cost the releases. So the title search leaves the addresses in the store.

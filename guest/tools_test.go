@@ -313,6 +313,57 @@ func TestMovieReleasesAndDownload(t *testing.T) {
 	}
 }
 
+// A download that began after the answer to the start is another one, whatever it is called. Somebody can have removed the
+// right one in between, and the card would offer to remove the wrong one.
+func TestStartedOnlyBeforeTheAnswer(t *testing.T) {
+	const date = "Fri, 25 Dec 2026 12:00:0%d GMT"
+	at := func(s string) string { return "2026-12-25T12:00:" + s }
+	for name, tc := range map[string]struct {
+		dispatched string   // for a film
+		dates      []string // for an episode, which has no body
+		created    []string
+		id         any
+	}{
+		"film":                          {at("03.25Z"), nil, []string{at("03.2Z")}, 10.0},
+		"film, to the nanosecond":       {at("03.250000001Z"), nil, []string{at("03.250000001Z")}, 10.0},
+		"film, another zone":            {at("03.25Z"), nil, []string{"2026-12-25T14:00:03.2+02:00"}, 10.0},
+		"film, later":                   {at("03.25Z"), nil, []string{at("03.250001Z")}, nil},
+		"film, later in another zone":   {at("03.25Z"), nil, []string{"2026-12-25T14:00:04+02:00"}, nil},
+		"film, one of each":             {at("03.25Z"), nil, []string{at("04Z"), at("03.2Z")}, 11.0},
+		"episode":                       {"", []string{fmt.Sprintf(date, 3)}, []string{at("02.9Z")}, 10.0},
+		"episode, in the same second":   {"", []string{fmt.Sprintf(date, 3)}, []string{at("03.999Z")}, 10.0},
+		"episode, later":                {"", []string{fmt.Sprintf(date, 3)}, []string{at("04Z")}, nil},
+		"episode, one of each":          {"", []string{fmt.Sprintf(date, 3)}, []string{at("04Z"), at("03.2Z")}, 11.0},
+		"episode, a later date as well": {"", []string{fmt.Sprintf(date, 9), fmt.Sprintf(date, 3)}, []string{at("05Z")}, nil},
+		"episode, no date":              {"", []string{}, []string{at("00Z")}, nil},
+		"episode, no readable date":     {"", []string{"yesterday"}, []string{at("00Z")}, nil},
+	} {
+		what, start, args := `"movie":{"id":7}`, "start_movie_download", `{"movie_id":7}`
+		if tc.dispatched == "" {
+			what, start, args = `"episode":{"series_id":3,"season":1,"episode":2}`, "start_series_download", `{"series_id":3,"season":1,"episode":2}`
+		}
+		var rows []string
+		for i, created := range tc.created {
+			rows = append(rows, fmt.Sprintf(`{"id":%d,"title":"A B","status":"downloading","progress":0,"created_at":%q,%s}`, 10+i, created, what))
+		}
+		f := newFake(t, map[string][]string{
+			"POST /movies/7/search": {"200 [" + found("A B", "") + "]"}, "POST /movies/7/grab": {`202 {"movie_id":7,"dispatched_at":"` + tc.dispatched + `"}`},
+			"GET /series/3": {"200 " + fmt.Sprintf(showJSON, 60, "wanted")}, "POST /series/3/episodes/12/search": {`200 {"items":[` + found("A B", "") + `]}`},
+			"POST /series/3/seasons/1/release-files": {`200 {"files":[{"size":5}]}`}, "POST /series/3/episodes/12/grab": {"202 "},
+			"GET /activity/queue": {fmt.Sprintf(`200 {"items":[%s],"refreshed_at":%q}`, strings.Join(rows, ","), at("09Z"))},
+		})
+		f.dates = tc.dates
+		out, problem := f.tool(strings.Replace(strings.Replace(start, "start", "search", 1), "download", "releases", 1), args)
+		if problem != "" {
+			t.Fatalf("%s: %s", name, problem)
+		}
+		out, problem = f.tool(start, fmt.Sprintf(`{"choice_id":%q,"confirm":true}`, out["releases"].([]any)[0].(map[string]any)["id"]))
+		if problem != "" || out["download_id"] != tc.id || (tc.id == nil) != (out["note"] != nil) || out["dispatched_at"] == nil {
+			t.Errorf("%s: got %v %q", name, out, problem)
+		}
+	}
+}
+
 // The card of the releases needs the name of the film. The text and the list do not, so
 // a failed read of it costs neither.
 func TestReleasesCarryTheirTitle(t *testing.T) {
@@ -579,7 +630,7 @@ func TestControlDownload(t *testing.T) {
 func TestSlowHostIsNotDispatched(t *testing.T) {
 	f := newFake(t, map[string][]string{})
 	h := &host{server: f.server(), started: f.clock.Add(-grabBudget - time.Second)}
-	if _, err := h.grab("/movies/7/grab", &choice{}); err == nil || len(f.calls) != 0 {
+	if _, _, err := h.grab("/movies/7/grab", &choice{}); err == nil || len(f.calls) != 0 {
 		t.Error("dispatched with too little time left")
 	}
 }

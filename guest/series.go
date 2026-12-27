@@ -282,11 +282,11 @@ func startSeriesDownload(h *host, a args) (any, error) {
 		path = fmt.Sprintf("/series/%d/episodes/%d/grab", t.Series, t.Episodes[0])
 	}
 	start := h.now()
-	at, err := h.grab(path, c)
+	at, until, err := h.grab(path, c)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]any{"series_id": t.Series, "season": t.Season, "episode": t.Episode, "dispatched_at": at}
-	h.addDownloadID(out, t, r.Title, start)
+	h.addDownloadID(out, t, r.Title, start, until)
 	return out, nil
 }

@@ -623,8 +623,11 @@ minutes. Expired rows are deleted.
 4. Releases an indexer files only under Prowlarr category 8000 (Other) are not
    searched.
 5. Streamline does not say which download a start created. The extension looks
-   for it afterwards in the queue and the history. If it is not certain, the
-   answer has a `note` and no `download_id`.
+   for it afterwards in the queue and the history, among those that were created before
+   Streamline answered the start. If it is not certain, the
+   answer has a `note` and no `download_id`. For an episode or a season Streamline tells the time of
+   its answer in whole seconds only: a later download of the same release is still taken for the
+   right one if the right one was removed and the other started within that same second.
 6. `download_status` never says that a title is ready to play: `get_playback_status` does, with
    settings of the extension, not with the media servers of Streamline. In `download_status`,
    `jellyfin` is `unknown` (not checked) for an imported title; for TV too, or `not_applicable`

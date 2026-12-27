@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   series are compared. In both cases nothing is removed beside one that has finished or is not seen to be unfinished, as with one title.
   With Transmission, qBittorrent and Deluge nobody can tell whether two episodes share a file: the download is cancelled, and the answer
   (`shared_files` is `season`) and the card say what another one may have lost. ([#1](https://github.com/mashkovd/streamline-mcp-ext/issues/1))
+- The card of a film can no longer take a later download of the same release for its own. A download that was created after Streamline answered the
+  start is not the one that was started, so no `download_id` is given and the card offers no Pause, Resume and Remove. The same check keeps the old download
+  in a replacement. ([#2](https://github.com/mashkovd/streamline-mcp-ext/issues/2))
 
 ## [0.5.0] - 2026-12-27
 

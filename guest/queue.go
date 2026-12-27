@@ -472,12 +472,13 @@ func replaceDownload(h *host, a args) (any, error) {
 	}
 	const left = "The chosen release was started. The old download left the queue in the meantime and was not cancelled by this call: see download_status. If it was replaced twice at once, another release of the title is downloading too: look at download_queue and let the user decide which one to keep."
 	const both = "Both downloads may be running now. Tell the user and let them decide which one to keep."
-	if _, err := h.grab(path, c); errors.Is(err, errUnconfirmed) {
+	_, until, err := h.grab(path, c)
+	if errors.Is(err, errUnconfirmed) {
 		return out("unconfirmed", "It is not known whether the chosen release was started. The old download was left as it was. Look at download_queue before any further action.", 0)
 	} else if err != nil {
 		return nil, fmt.Errorf("%w; the old download was left as it was", err)
 	}
-	created, q := h.findStarted(t, r.Title, start)
+	created, q := h.findStarted(t, r.Title, start, until)
 	kept := func(why string) (any, error) {
 		return out("started_old_kept", "The chosen release was started, but the old download was not cancelled: "+why+". "+both, created)
 	}

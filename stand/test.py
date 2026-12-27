@@ -629,6 +629,62 @@ def grab_truth(h, _):
 
 
 @scenario
+def whose_download(h, _):
+    """Streamline does not name the download that a start has made. A later one of the same release must not be taken for it."""
+    film, show = {'movie_id': ensure_movie(h, 157336)}, {'series_id': ensure_series(h, 81189), 'season': 2}
+    kinds = {'a film': ('movie', film, 'Interstellar 2014 1080p BluRay x264-{}'), 'an episode': ('series', {**show, 'episode': 11}, 'Breaking Bad S02E11 1080p BluRay x264-{}')}
+    for kind, (word, where, name) in kinds.items():
+        def pick(title, release, key='member'):
+            return {'choice_id': offer(h, f'search_{word}_releases', where, release, key=key)[title]['id'], 'confirm': True}
+
+        def clear():
+            for q in fresh_queue(h):
+                assert h.rest('DELETE', f"/activity/queue/{q['id']}")[0] == 204
+        # Streamline tells only whole seconds for an episode, so more than one start.
+        named = []
+        for n in range(1 if word == 'movie' else 4):
+            clear()
+            title = name.format(f'PLAIN{n}')
+            a = call(h, f'start_{word}_download', pick(title, h.fakes.release(title, 10**9)))
+            named.append(a.ok and [a.data.get('download_id')] == [q['id'] for q in titled(h, title)])
+        check(f'{kind}: a start names its download', all(named), (named, a))
+        row = titled(h, title)[0]
+        print('NOTE  created_at', row['created_at'], 'after an answer', a.data['dispatched_at'])
+
+        for replacing in (False, True):
+            clear()
+            title = name.format('TWICE' + str(int(replacing)))
+            release = h.fakes.release(title, 10**9)
+            if replacing:
+                old = name.format('BEFORE')
+                a = call(h, f'start_{word}_download', pick(old, h.fakes.release(old, 10**9)))
+                offered = alternatives(h, a.data['download_id'], release)
+                args, tool, key = {'id': a.data['download_id'], 'choice_id': offered.data['releases'][0]['id'], 'confirm': True}, 'replace_download', 'admin'
+            else:
+                args, tool, key = pick(title, release), f'start_{word}_download', 'member'
+            # An episode that is loading is wanted no more and cannot be searched, so then that is done later.
+            other = pick(title, release, 'member2') if word == 'movie' or not replacing else None
+            made = []
+
+            def again():
+                """Somebody removes the new download and starts the same release once more, before the answer arrives."""
+                made.append(next(q['id'] for q in fresh_queue(h) if q['title'] == title))
+                assert h.rest('DELETE', f'/activity/queue/{made[0]}')[0] == 204
+                if word == 'series':
+                    with h.core_db() as db:
+                        db.execute("update episodes set status='wanted' where number=11 and season_episodes in (select id from seasons where tv_show_seasons=? and number=2)", (show['series_id'],))
+                b = call(h, f'start_{word}_download', other or pick(title, release, 'member2'), 'member2')
+                assert b.ok and b.data.get('download_id'), b
+                made.append(b.data['download_id'])
+            with h.proxy.fault('^POST .*/grab$', then=again):
+                a = call(h, tool, args, key)
+            left = [q['id'] for q in fresh_queue(h) if q['title'] == title]
+            assert left == made[1:] and made[0] != made[1], (left, made)
+            check(f'{kind}, {"replaced" if replacing else "started"}: the new download was removed and started again by somebody else before the answer came: no ID is given', a.ok and 'download_id' not in a.data and says(a, 'could not be determined with certainty|could not be found in the queue with certainty'), (a, made))
+    clear()
+
+
+@scenario
 def store(h, _):
     mid = ensure_movie(h, 157336)
     title = 'Interstellar 2014 1080p BluRay x264-STORE'
@@ -1244,7 +1300,7 @@ def meanwhile(h, method, do, nth=1):
 @contextlib.contextmanager
 def no_history_after(h, method, nth=1):
     """The download history can be read until the nth call of this method of the download client, and not after it."""
-    rule = {'match': '/activity/history', 'code': 500, 'body': b'{}', 'ctype': 'application/json', 'forward': False}
+    rule = {'match': '/activity/history', 'code': 500, 'body': b'{}', 'ctype': 'application/json', 'forward': False, 'then': None}
     try:
         with meanwhile(h, method, lambda: h.proxy.rules.append(rule), nth):
             yield

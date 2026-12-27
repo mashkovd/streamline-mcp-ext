@@ -53,7 +53,7 @@ type httpRequest struct {
 // server is what one request needs from the outside, so tests can stand in
 // for the WebAssembly host.
 type server struct {
-	fetch   func(method, url string, headers map[string][]string, body []byte) (int, []byte, error)
+	fetch   func(method, url string, headers map[string][]string, body []byte) (int, map[string][]string, []byte, error)
 	choices choiceStore
 	writers writerStore
 	checks  checkStore
