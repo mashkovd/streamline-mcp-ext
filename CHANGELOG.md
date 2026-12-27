@@ -3,6 +3,25 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org).
 
+## [0.5.1] - Unreleased
+
+### Fixed
+
+- Cancelling or replacing beside a download of another episode of the series. A release whose name has several episodes, such as `S02E07E08`,
+  `S02E07-E08` or `S02E07-08`, counts as a download of each of them, also over the end of a season: `S01E12-S02E02` is compared with a pack of either season. In Streamline's built-in client, which tells the names on disk, all downloads of the
+  series are compared. In both cases nothing is removed beside one that has finished or is not seen to be unfinished, as with one title.
+  With Transmission, qBittorrent and Deluge nobody can tell whether two episodes share a file: the download is cancelled, and the answer
+  (`shared_files` is `season`) and the card say what another one may have lost. ([#1](https://github.com/mashkovd/streamline-mcp-ext/issues/1))
+- The card of a film can no longer take a later download of the same release for its own. A download that was created after Streamline answered the
+  start is not the one that was started, so no `download_id` is given and the card offers no Pause, Resume and Remove. The same check keeps the old download
+  in a replacement. ([#2](https://github.com/mashkovd/streamline-mcp-ext/issues/2))
+- "Nothing was started", "nothing was changed" and "the download was not cancelled" are said only after a refusal in the words that Streamline has for that request. Its code `grab_rejected`
+  alone no longer counts, and neither does its code for a missing quality profile, nor a page that looks like that of Streamline. After these the outcome is told as not known, or the queue, the history or the library decide.
+  ([#3](https://github.com/mashkovd/streamline-mcp-ext/issues/3))
+- Cancelling or replacing a download tells all risks for other downloads: that of one in the queue, such as the new one of a replacement, and that of one that was imported before.
+  `also_shared` has what `shared_files` has no room for. ([#4](https://github.com/mashkovd/streamline-mcp-ext/issues/4))
+- The cards show Pause, Resume, Replace and Remove only to accounts whose role allows them, and not until the first refusal. ([#4](https://github.com/mashkovd/streamline-mcp-ext/issues/4))
+
 ## [0.5.0] - 2026-12-27
 
 First public release.

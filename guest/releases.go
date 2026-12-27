@@ -179,42 +179,57 @@ var errUnconfirmed = errors.New("dispatch unconfirmed, check the queue before an
 // grab dispatches a release exactly as the host gave it and says when. No error means
 // that Streamline accepted it: a movie's start is answered with the movie and the time,
 // that of a season or an episode with a status alone.
-func (h *host) grab(path string, c *choice) (time.Time, error) {
+//
+// until is the last moment at which the record of this download can have been made, by the
+// clock that dates the records. For a movie it is the time in the answer, which Streamline
+// takes after it has made the record. For a series it is the date of the answer, which has
+// whole seconds only, so the rest of that second counts as well. It is zero, and so before every
+// record, if there is no such date: Streamline always sends one. The clock of this
+// extension would not do, as the answer can have been on its way for long.
+func (h *host) grab(path string, c *choice) (at, until time.Time, err error) {
 	if h.elapsed() > grabBudget {
-		return time.Time{}, errors.New("Streamline was too slow to answer, so the download was not started; search again")
+		return at, until, errors.New("Streamline was too slow to answer, so the download was not started; search again")
 	}
 	var sent struct {
 		Movie uint32    `json:"movie_id"`
 		At    time.Time `json:"dispatched_at"`
 	}
-	var err error
 	if c.target.Movie == 0 {
 		err, sent.At = h.change("POST", path, c.release, bare{status: 202}), h.now().UTC()
+		if !h.date.IsZero() {
+			until = h.date.Add(time.Second - 1)
+		}
 	} else if err = h.change("POST", path, c.release, &sent); err == nil && (sent.Movie != c.target.Movie || sent.At.IsZero()) {
 		err = errUnreadable
 	}
 	if err != nil {
-		return time.Time{}, notStarted(err)
+		return at, until, notStarted(err)
 	}
-	return sent.At, nil
+	if c.target.Movie != 0 {
+		until = sent.At
+	}
+	return sent.At, until, nil
 }
 
 // notStarted explains a grab that failed, or may have.
 func notStarted(err error) error {
 	var e *hostError
-	errors.As(err, &e)
+	reason := ""
+	if errors.As(err, &e) {
+		reason = strings.TrimPrefix(e.body, ofPack)
+	}
 	switch {
 	case uncertain(err): // a success that is not Streamline's proves nothing either
 		return errUnconfirmed
 	case failed(err, 404, ""):
 		return errors.New("the title is no longer available; nothing was started")
-	case e != nil && strings.HasSuffix(e.body, "is already in the download client"):
+	case strings.HasSuffix(reason, "is already in the download client"):
 		return errors.New("release already exists in the download client")
-	case e != nil && strings.HasPrefix(e.body, "this search result has expired"):
+	case strings.HasPrefix(reason, "this search result has expired"):
 		return errors.New("the release link has expired; search again")
-	case e != nil && strings.HasPrefix(e.body, "not enough space on the download disk"):
+	case strings.HasPrefix(reason, "not enough space on the download disk"):
 		return errors.New("not enough space on the download disk; nothing was started")
-	case e != nil && (strings.HasPrefix(e.body, "release contains no wanted episode file") || strings.HasPrefix(e.body, "release contains no wanted file")): // 4.2.0, 4.3.0
+	case strings.HasPrefix(reason, "release contains no wanted episode file") || strings.HasPrefix(reason, "release contains no wanted file"): // 4.2.0, 4.3.0
 		return errors.New("the release holds no wanted episode; nothing was started")
 	case e != nil && e.code == "grab_rejected":
 		return errors.New("Streamline rejected this release; nothing was started, choose another")

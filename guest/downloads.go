@@ -132,9 +132,11 @@ func (h *host) historyPage(cursor string) (items []record, next string, total in
 }
 
 // findStarted finds the record a grab made. The grab itself does not name it, so
-// it is looked for among the records made since: exactly one must match, in the
-// queue or in the history, or the id is 0. The queue it read comes with it.
-func (h *host) findStarted(t target, title string, since time.Time) (uint32, queue) {
+// it is looked for among the records made between the request and its answer: exactly one
+// must match, in the queue or in the history, or the id is 0. One made after the answer
+// is somebody else's, also if it is the only one because the right one was removed
+// meanwhile. The queue it read comes with it.
+func (h *host) findStarted(t target, title string, since, until time.Time) (uint32, queue) {
 	q, err := h.queueSince(h.now())
 	var recent []record
 	if err == nil {
@@ -142,7 +144,7 @@ func (h *host) findStarted(t target, title string, since time.Time) (uint32, que
 	}
 	ids := map[uint32]bool{}
 	for _, r := range append(q.Items, recent...) {
-		if r.Title == title && !r.CreatedAt.Before(since) && r.is(t) {
+		if r.Title == title && !r.CreatedAt.Before(since) && !r.CreatedAt.After(until) && r.is(t) {
 			ids[r.ID] = true
 		}
 	}
@@ -154,8 +156,8 @@ func (h *host) findStarted(t target, title string, since time.Time) (uint32, que
 	return 0, q
 }
 
-func (h *host) addDownloadID(out map[string]any, t target, title string, since time.Time) {
-	if id, _ := h.findStarted(t, title, since); id != 0 {
+func (h *host) addDownloadID(out map[string]any, t target, title string, since, until time.Time) {
+	if id, _ := h.findStarted(t, title, since, until); id != 0 {
 		out["download_id"] = id
 		return
 	}

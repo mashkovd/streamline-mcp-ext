@@ -43,7 +43,8 @@ func TestAddMovie(t *testing.T) {
 		"unknown words, not there":  {`403 {"message":"policy denied"}`, none, "", "", "not known whether the movie was added", false, false},
 		"unknown words, then blind": {`403 {"message":"policy denied"}`, "500 {}", "", "", "not known whether the movie was added", false, false},
 		"unknown words for exists":  {`409 {"message":"policy denied"}`, watched, "", "", "Whether this call added it is not certain", false, false},
-		"no profile":                {`422 {"message":"x","code":"no_quality_profile"}`, none, "", "", "default movie quality profile", false, false},
+		"no profile":                {`422 {"message":"no quality profile configured","code":"no_quality_profile"}`, none, "", "", "default movie quality profile", false, false},
+		"no profile, other words":   {`422 {"message":"x","code":"no_quality_profile"}`, none, "", "", "it is not known whether the movie was added", false, false},
 		"unknown ID":                {`500 {"message":"internal error"}`, none, "", "", "could not register the movie, and it is not in the library", false, false},
 		"failed, but there":         {`500 {"message":"internal error"}`, watched, "", "", "IS monitored", false, false},
 		"read-only key":             {"403 this API key is read-only", none, "", "", "nothing was changed, the movie was not registered: this API key is read-only", false, false},
@@ -200,12 +201,12 @@ func TestKnownRefusals(t *testing.T) {
 	const gone, held = "404 ent: download_record not found", "409 download is held; resolve it via POST /downloads/{id}/resolve"
 	const film, show = "404 movie 7 not found", "404 tv show 7 not found"
 	const have, haveShow = "409 movie already exists: tmdb_id 50", "409 create tv show: ent: constraint failed: UNIQUE constraint failed: tv_shows.tvdb_id (2067)"
-	all := []string{member, admin, gone, "404 delete download record: ent: download_record not found", held, film, "404 movie 8 not found", show, "404 tv show 8 not found", have, haveShow, "422 grab_rejected", "422 no_quality_profile",
+	all := []string{member, admin, gone, "404 delete download record: ent: download_record not found", held, film, "404 movie 8 not found", show, "404 tv show 8 not found", have, haveShow, "422 grab_rejected this search result has expired; search again to grab it", "422 no_quality_profile no quality profile configured", "422 grab_rejected x", "422 no_quality_profile x", "422 grab_rejected no quality profile configured",
 		"403 editor role required", "403 request_only role required", "403 request-only role cannot add directly; submit a request instead", "409 create movie: ent: constraint failed: x", "404 not found", "400 member role required"}
 	for request, want := range map[string][]string{
-		"POST /movies": {member, have, "422 no_quality_profile"}, "POST /series": {member, haveShow, "422 no_quality_profile"},
+		"POST /movies": {member, have, "422 no_quality_profile no quality profile configured"}, "POST /series": {member, haveShow, "422 no_quality_profile no quality profile configured"},
 		"PATCH /movies/7": {member, film}, "PATCH /series/7": {member, show},
-		"POST /movies/7/grab": {member, film, "422 grab_rejected"}, "POST /series/7/episodes/8/grab": {member, show, "422 grab_rejected"}, "POST /series/7/seasons/8/grab": {member, show, "422 grab_rejected"},
+		"POST /movies/7/grab": {member, film, "422 grab_rejected this search result has expired; search again to grab it"}, "POST /series/7/episodes/8/grab": {member, show, "422 grab_rejected this search result has expired; search again to grab it"}, "POST /series/7/seasons/8/grab": {member, show, "422 grab_rejected this search result has expired; search again to grab it"},
 		"POST /activity/queue/7/pause": {admin, gone, held}, "POST /activity/queue/7/resume": {admin, gone, held},
 		"DELETE /activity/queue/7": {admin, gone, "404 delete download record: ent: download_record not found", held},
 		"GET /auth/me":             nil, "POST /movies/7/search": nil, "DELETE /movies/7": nil,
@@ -216,12 +217,60 @@ func TestKnownRefusals(t *testing.T) {
 			code, words, _ := strings.Cut(refusal, " ")
 			fmt.Sscan(code, &e.status)
 			if e.status == 422 {
-				e.code, e.body = words, "x"
+				e.code, e.body, _ = strings.Cut(words, " ")
 			} else {
 				e.body = words
 			}
-			if got := e.known(method, path); got != slices.Contains(want, refusal) {
+			if got := e.known(method, path, nil); got != slices.Contains(want, refusal) {
 				t.Errorf("%s: %q known is %t", request, refusal, got)
+			}
+		}
+	}
+}
+
+// A start is refused only in the words of Streamline 4.2.0 and 4.3.0, and only for the release that was sent.
+func TestKnownReasonsOfARefusedStart(t *testing.T) {
+	const film, episode, season = "/movies/7/grab", "/series/7/episodes/8/grab", "/series/7/seasons/8/grab"
+	const series, all = episode + season, film + episode + season
+	sent := json.RawMessage(`{"title":"Film (2014) [1080p] a+b","download_url":"x"}`)
+	for words, want := range map[string]string{
+		"Film (2014) [1080p] a+b is already in the download client":                                     all,
+		"Film 2014 1080p a+b is already in the download client":                                         "",
+		"another release is already in the download client":                                             "",
+		"this search result has expired; search again to grab it":                                       all,
+		"release contains no wanted episode file: Film (2014) [1080p] a+b":                              series,
+		"release contains no wanted file: Film (2014) [1080p] a+b":                                      series,
+		"release contains no wanted file":                                                               "",
+		"download URL does not belong to a configured indexer":                                          all,
+		"download URL does not belong to a configured indexer: unparseable URL":                         all,
+		`fetch torrent: download URL does not belong to a configured indexer: unsupported scheme "ftp"`: all,
+		"fetch torrent: request to https://tracker.invalid/x failed: transport error":                   all,
+		"not enough space on the download disk: needs 3.0 GB, 1.0 GB free with 0.0 GB still downloading and 5.0 GB kept in reserve: Film (2014) [1080p] a+b": all,
+		"not enough space on the download disk":                             "",
+		"add torrent: download client holds its maximum number of torrents": all,
+		`add torrent: torrent name cannot be used in the download path: "a" is already the name of another torrent or of other files there`:                             all,
+		`add torrent: torrent name cannot be used in the download path: "../a" is not a plain folder name`:                                                              all,
+		"grab pack: fetch torrent: request to https://tracker.invalid/x failed: transport error":                                                                        season,
+		"grab pack: not enough space on the download disk: needs 3.0 GB, 1.0 GB free with 0.0 GB still downloading and 5.0 GB kept in reserve: Film (2014) [1080p] a+b": season,
+		"grab pack: add torrent: download client holds its maximum number of torrents":                                                                                  season,
+		`grab pack: add torrent: torrent name cannot be used in the download path: "../a" is not a plain folder name`:                                                   season,
+		"grab pack: release contains no wanted file: Film (2014) [1080p] a+b":                                                                                           season,
+		"grab pack: release contains no wanted episode file: Film (2014) [1080p] a+b":                                                                                   season,
+		"grab pack: release contains no wanted file: another":                                                                                                           "",
+		"grab pack: ":              "",
+		"grab pack: anything else": "",
+		"fetch torrent: request to <redacted url> failed: transport error":   all,
+		"fetch torrent: request to one or two words failed: transport error": "",
+		"Gateway failed after successful dispatch":                           "",
+		"": "",
+	} {
+		for _, path := range []string{film, episode, season} {
+			e := hostError{status: 422, code: "grab_rejected", body: words}
+			if got := e.known("POST", path, sent); got != strings.Contains(want, path) {
+				t.Errorf("%s: %q known is %t", path, words, got)
+			}
+			if e.code = ""; e.known("POST", path, sent) {
+				t.Errorf("%s: %q is known without its code", path, words)
 			}
 		}
 	}
@@ -260,10 +309,11 @@ func TestMovieReleasesAndDownload(t *testing.T) {
 		"two match":        {accepted, []string{queue(at("1"), rec(4, "Film 1080p", at("0")), rec(5, "Film 1080p", at("0")))}, noHistory, nil, ""},
 		"queue unreadable": {accepted, []string{"500 {}"}, noHistory, nil, ""},
 		"no history":       {accepted, []string{queue(at("1"), rec(4, "Film 1080p", at("0")))}, "500 {}", nil, ""},
-		"no file, 4.2.0":   {`422 {"code":"grab_rejected","message":"release contains no wanted episode file: Film 1080p"}`, nil, "", nil, "the release holds no wanted episode"},
-		"no file, 4.3.0":   {`422 {"code":"grab_rejected","message":"release contains no wanted file: Film 1080p"}`, nil, "", nil, "the release holds no wanted episode"},
+		"no space":         {`422 {"code":"grab_rejected","message":"not enough space on the download disk: needs 3.0 GB, 1.0 GB free with 0.0 GB still downloading and 5.0 GB kept in reserve: Film 1080p"}`, nil, "", nil, "not enough space on the download disk; nothing was started"},
 		"duplicate":        {`422 {"code":"grab_rejected","message":"Film 1080p is already in the download client"}`, nil, "", nil, "already exists in the download client"},
-		"rejected":         {`422 {"code":"grab_rejected","message":"secret reason"}`, nil, "", nil, "rejected this release"},
+		"rejected":         {`422 {"code":"grab_rejected","message":"add torrent: download client holds its maximum number of torrents"}`, nil, "", nil, "rejected this release"},
+		"another's reason": {`422 {"code":"grab_rejected","message":"secret reason"}`, nil, "", nil, "check the queue"},
+		"another release":  {`422 {"code":"grab_rejected","message":"Film 720p is already in the download client"}`, nil, "", nil, "check the queue"},
 		"no answer":        {"", nil, "", nil, "dispatch unconfirmed"},
 		"a proxy's page":   {"200 <!doctype html><title>Sign in</title>", nil, "", nil, "check the queue"},
 		"other JSON":       {`200 {"error":"sign in"}`, nil, "", nil, "check the queue"},
@@ -274,7 +324,7 @@ func TestMovieReleasesAndDownload(t *testing.T) {
 		"another's 403":    {"403 <html>", nil, "", nil, "check the queue"},
 		"another's 404":    {"404 <html>", nil, "", nil, "check the queue"},
 		"empty":            {"202 ", nil, "", nil, "check the queue"},
-		"web interface":    {shell, nil, "", nil, "nothing was started"},
+		"web interface":    {shell, nil, "", nil, "check the queue"},
 		"unknown words":    {`403 {"message":"policy denied"}`, nil, "", nil, "check the queue"},
 		"gone":             {`404 {"message":"movie 7 not found"}`, nil, "", nil, "no longer available"},
 	} {
@@ -309,6 +359,57 @@ func TestMovieReleasesAndDownload(t *testing.T) {
 		}
 		if _, problem := f.tool("start_movie_download", start); !strings.Contains(problem, "already used") {
 			t.Errorf("%s: a choice worked twice: %q", name, problem)
+		}
+	}
+}
+
+// A download that began after the answer to the start is another one, whatever it is called. Somebody can have removed the
+// right one in between, and the card would offer to remove the wrong one.
+func TestStartedOnlyBeforeTheAnswer(t *testing.T) {
+	const date = "Fri, 25 Dec 2026 12:00:0%d GMT"
+	at := func(s string) string { return "2026-12-25T12:00:" + s }
+	for name, tc := range map[string]struct {
+		dispatched string   // for a film
+		dates      []string // for an episode, which has no body
+		created    []string
+		id         any
+	}{
+		"film":                          {at("03.25Z"), nil, []string{at("03.2Z")}, 10.0},
+		"film, to the nanosecond":       {at("03.250000001Z"), nil, []string{at("03.250000001Z")}, 10.0},
+		"film, another zone":            {at("03.25Z"), nil, []string{"2026-12-25T14:00:03.2+02:00"}, 10.0},
+		"film, later":                   {at("03.25Z"), nil, []string{at("03.250001Z")}, nil},
+		"film, later in another zone":   {at("03.25Z"), nil, []string{"2026-12-25T14:00:04+02:00"}, nil},
+		"film, one of each":             {at("03.25Z"), nil, []string{at("04Z"), at("03.2Z")}, 11.0},
+		"episode":                       {"", []string{fmt.Sprintf(date, 3)}, []string{at("02.9Z")}, 10.0},
+		"episode, in the same second":   {"", []string{fmt.Sprintf(date, 3)}, []string{at("03.999Z")}, 10.0},
+		"episode, later":                {"", []string{fmt.Sprintf(date, 3)}, []string{at("04Z")}, nil},
+		"episode, one of each":          {"", []string{fmt.Sprintf(date, 3)}, []string{at("04Z"), at("03.2Z")}, 11.0},
+		"episode, a later date as well": {"", []string{fmt.Sprintf(date, 9), fmt.Sprintf(date, 3)}, []string{at("05Z")}, nil},
+		"episode, no date":              {"", []string{}, []string{at("00Z")}, nil},
+		"episode, no readable date":     {"", []string{"yesterday"}, []string{at("00Z")}, nil},
+	} {
+		what, start, args := `"movie":{"id":7}`, "start_movie_download", `{"movie_id":7}`
+		if tc.dispatched == "" {
+			what, start, args = `"episode":{"series_id":3,"season":1,"episode":2}`, "start_series_download", `{"series_id":3,"season":1,"episode":2}`
+		}
+		var rows []string
+		for i, created := range tc.created {
+			rows = append(rows, fmt.Sprintf(`{"id":%d,"title":"A B","status":"downloading","progress":0,"created_at":%q,%s}`, 10+i, created, what))
+		}
+		f := newFake(t, map[string][]string{
+			"POST /movies/7/search": {"200 [" + found("A B", "") + "]"}, "POST /movies/7/grab": {`202 {"movie_id":7,"dispatched_at":"` + tc.dispatched + `"}`},
+			"GET /series/3": {"200 " + fmt.Sprintf(showJSON, 60, "wanted")}, "POST /series/3/episodes/12/search": {`200 {"items":[` + found("A B", "") + `]}`},
+			"POST /series/3/seasons/1/release-files": {`200 {"files":[{"size":5}]}`}, "POST /series/3/episodes/12/grab": {"202 "},
+			"GET /activity/queue": {fmt.Sprintf(`200 {"items":[%s],"refreshed_at":%q}`, strings.Join(rows, ","), at("09Z"))},
+		})
+		f.dates = tc.dates
+		out, problem := f.tool(strings.Replace(strings.Replace(start, "start", "search", 1), "download", "releases", 1), args)
+		if problem != "" {
+			t.Fatalf("%s: %s", name, problem)
+		}
+		out, problem = f.tool(start, fmt.Sprintf(`{"choice_id":%q,"confirm":true}`, out["releases"].([]any)[0].(map[string]any)["id"]))
+		if problem != "" || out["download_id"] != tc.id || (tc.id == nil) != (out["note"] != nil) || out["dispatched_at"] == nil {
+			t.Errorf("%s: got %v %q", name, out, problem)
 		}
 	}
 }
@@ -460,7 +561,7 @@ func TestSeriesDownload(t *testing.T) {
 		}
 	}
 	// A season's start is answered with 202 and no body, so nothing else is a start.
-	for _, answer := range []string{"200 <!doctype html><title>Sign in</title>", `202 {"error":"sign in"}`, "200 ", "302 ", "403 <html>", ""} {
+	for _, answer := range []string{"200 <!doctype html><title>Sign in</title>", `202 {"error":"sign in"}`, "200 ", "302 ", "403 <html>", "", shell, `422 {"code":"grab_rejected","message":"x"}`} {
 		f := newFake(t, map[string][]string{
 			"GET /series/3": {good}, "POST /series/3/seasons/1/search": {`200 {"items":[{"title":"Show S01","size":50}]}`},
 			"POST /series/3/seasons/1/release-files": {small}, "POST /series/3/seasons/1/grab": {answer},
@@ -474,6 +575,23 @@ func TestSeriesDownload(t *testing.T) {
 		if n := len(f.sent("/grab")); n != 1 {
 			t.Errorf("%q: %d starts", answer, n)
 		}
+	}
+	// What a season is refused for, in the words of 4.2.0 and of 4.3.0.
+	for words, want := range map[string]string{
+		"grab pack: release contains no wanted episode file: Show S01":                                                                                    "the release holds no wanted episode; nothing was started",
+		"grab pack: release contains no wanted file: Show S01":                                                                                            "the release holds no wanted episode; nothing was started",
+		"grab pack: add torrent: download client holds its maximum number of torrents":                                                                    "Streamline rejected this release; nothing was started, choose another",
+		"grab pack: not enough space on the download disk: needs 6.5 GB, 1.0 GB free with 0.0 GB still downloading and 10.0 GB kept in reserve: Show S01": "not enough space on the download disk; nothing was started",
+		"Show S01 is already in the download client":                                                                                                      "release already exists in the download client",
+		"this search result has expired; search again to grab it":                                                                                         "the release link has expired; search again",
+	} {
+		f := newFake(t, map[string][]string{
+			"GET /series/3": {good}, "POST /series/3/seasons/1/search": {`200 {"items":[{"title":"Show S01","size":50}]}`},
+			"POST /series/3/seasons/1/release-files": {small}, "POST /series/3/seasons/1/grab": {`422 {"code":"grab_rejected","message":"` + words + `"}`},
+		})
+		out, _ := f.tool("search_series_releases", `{"series_id":3,"season":1}`)
+		_, problem := f.tool("start_series_download", fmt.Sprintf(`{"choice_id":%q,"confirm":true}`, out["releases"].([]any)[0].(map[string]any)["id"]))
+		has(t, problem, want)
 	}
 	for _, in := range []string{`{"series_id":3,"season":1,"episode":3}`, `{"series_id":3,"season":1,"episode":4}`, `{"series_id":3,"season":1,"episode":5}`, `{"series_id":3,"season":9}`} {
 		if _, problem := newFake(t, map[string][]string{"GET /series/3": {good}}).tool("search_series_releases", in); !strings.Contains(problem, "no aired episode is wanted") {
@@ -579,7 +697,7 @@ func TestControlDownload(t *testing.T) {
 func TestSlowHostIsNotDispatched(t *testing.T) {
 	f := newFake(t, map[string][]string{})
 	h := &host{server: f.server(), started: f.clock.Add(-grabBudget - time.Second)}
-	if _, err := h.grab("/movies/7/grab", &choice{}); err == nil || len(f.calls) != 0 {
+	if _, _, err := h.grab("/movies/7/grab", &choice{}); err == nil || len(f.calls) != 0 {
 		t.Error("dispatched with too little time left")
 	}
 }

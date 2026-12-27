@@ -237,7 +237,10 @@ class FaultProxy:
                     finally:
                         c.close()
                     entry['status'] = r.status
-                    if rule is None:
+                    if rule and rule['then']:
+                        proxy.rules.remove(rule)
+                        rule['then']()
+                    if rule is None or rule['then']:
                         with contextlib.suppress(OSError):
                             self.send_response(r.status)
                             for k, v in r.getheaders():
@@ -259,15 +262,17 @@ class FaultProxy:
         self.port = serve(H)
 
     @contextlib.contextmanager
-    def fault(self, match, code=500, body=f'{{"message":"{RAW}","code":"{RAW}"}}', ctype='application/json', forward=False):
+    def fault(self, match, code=500, body=f'{{"message":"{RAW}","code":"{RAW}"}}', ctype='application/json', forward=False, then=None):
         """Answer requests matching `METHOD /path?query` this way; code None drops the connection.
-        forward=True lets the host do the work first, so only the answer is lost."""
-        rule = {'match': match, 'code': code, 'body': body.encode(), 'ctype': ctype, 'forward': forward}
+        forward=True lets the host do the work first, so only the answer is lost.
+        then is called once between the work and the host's own answer, which is passed on late and unchanged."""
+        rule = {'match': match, 'code': code, 'body': body.encode(), 'ctype': ctype, 'forward': forward or then, 'then': then}
         self.rules.append(rule)
         try:
             yield
         finally:
-            self.rules.remove(rule)
+            if rule in self.rules:
+                self.rules.remove(rule)
 
     def since(self, mark, match=''):
         return [e for e in self.log[mark:] if re.search(match, f"{e['method']} {e['path']}")]

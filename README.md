@@ -252,27 +252,18 @@ Set a new setting only after the new version is in place: the extension does not
 
 - Films and series only: no music, no books. Their downloads are only counted, without their titles, and cannot be paused or cancelled here.
 - With Transmission, qBittorrent and Deluge a download that is paused runs for about two seconds when it is cancelled: only that proves that it is unfinished. What cannot be proved is not cancelled, such as most downloads whose error stays.
-- Nothing is cancelled or replaced beside another download of the same film or episode that has finished, that is not seen to be unfinished (paused, stalled or not readable), or whose import has failed. Only a speed in the queue shows that one is unfinished, except in the built-in client, which can be asked. If two of them get no data, one has to be removed in the download client or in Streamline's web UI.
+- Nothing is cancelled or replaced beside another download of the same film or episode that has finished, that is not seen to be unfinished (paused, stalled or not readable), or whose import has failed. Only a speed in the queue shows that one is unfinished, except in the built-in client, which can be asked. If two of them get no data, one has to be removed in the download client or in Streamline's web UI. The same holds beside a release whose name has that episode among others (`S02E07E08`, `S01E12-S02E02`), and in the built-in client beside any download of the series with the same name on disk.
+- Whether downloads of **different episodes** share files is not known with Transmission, qBittorrent and Deluge. The download is cancelled all the same, and the answer and the card warn if another episode of the season is in the queue or its import has failed. If two torrents of a series write into one folder and have a file in common, even a small one such as `Season.nfo`, the other one loses it.
 - With these clients it cannot be told whether they really deleted the torrent and its files. The answer says so in `client_removal`.
 - Nothing above the [size limit](#size-limit) is started, nor a release whose size is not known.
 - Films need a TMDB ID and series a TVDB ID.
-- Pausing, cancelling and replacing need an administrator's key.
+- Pausing, cancelling and replacing need an administrator's key. The cards leave these buttons out for other roles. With a read-only key of an administrator they show them until the first try, as Streamline does not tell that before.
 - Only films and single episodes can be replaced, not season packs.
 - With Transmission, qBittorrent or Deluge it cannot be told whether two releases write to files of the same name. The answers say so before you choose.
 - Streamline runs at most four requests of an extension at a time, so slow release searches hold up other clients.
-- Tried by hand with made-up releases only. The code of this release, in the real ChatGPT on 27 December 2026: starting, pausing, resuming and removing a download in the card of a film. An earlier build, in the real ChatGPT and Claude on 26 December 2026: all cards, cancelling and replacing, adding an exact match at once, and showing one card instead of two. The rest of this release was tested in the stand and in Chromium. The check in Jellyfin was tested against an imitation, not with a real Jellyfin, and cancelling against an imitation of Transmission and with Streamline's built-in client, not with a real Transmission, qBittorrent or Deluge.
+- Tried by hand with made-up releases only. Version 0.5.0, in the real ChatGPT on 27 December 2026: starting, pausing, resuming and removing a download in the card of a film. An earlier build, in the real ChatGPT and Claude on 26 December 2026: all cards, cancelling and replacing, adding an exact match at once, and showing one card instead of two. All else, with everything that is new in 0.5.1, was tested in the stand and in Chromium only. The check in Jellyfin was tested against an imitation, not with a real Jellyfin, and cancelling against an imitation of Transmission and with Streamline's built-in client, not with a real Transmission, qBittorrent or Deluge.
 
 The [guide](docs/wiki/MCP.md#limits) has the rest.
-
-### Known issues in 0.5.0
-
-Found in the last review before the release and seen in the stand. In the first two a download can lose files that it has loaded; do not cancel or replace anything in these cases.
-
-- **Downloads of different episodes are not compared.** If two torrents of one series write into the same folder and have a file in common, cancelling or replacing one deletes that file for the other too, also when the other has finished, and no answer warns of it. On Streamline 4.3.0 this was seen with a small extra file such as `Season.nfo`; on 4.2.0 also with a video that holds two episodes, when two different torrents of it are loaded, one for each episode. A season pack is compared with every episode of its season.
-- **The card of a film can take another download for its own.** That needs somebody who, while the start is being answered, removes the new download and starts the very same release again. Pause, Resume and Remove in the card then act on that second one.
-- **"Nothing was started" or "nothing was changed" can be wrong behind a proxy** that lets a change through and then answers with a page that looks like Streamline's own, or with Streamline's refusal code `grab_rejected`. Look at the queue before you try again.
-- A replacement beside a download that was imported before gives the general note about shared files, not the one about the imported download.
-- Pause and Remove are shown to somebody who is not an administrator until the first try. Streamline refuses it and nothing is changed.
 
 ## Development
 

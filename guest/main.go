@@ -77,9 +77,9 @@ func handle() int32 {
 	})
 }
 
-func fetch(method, url string, headers map[string][]string, body []byte) (int, []byte, error) {
+func fetch(method, url string, headers map[string][]string, body []byte) (int, map[string][]string, []byte, error) {
 	res, err := sdk.Fetch(sdk.FetchRequest{Method: method, URL: url, Headers: headers, Body: body})
-	return res.Status, res.Body, err
+	return res.Status, res.Headers, res.Body, err
 }
 
 // sqlStore keeps the pending release choices and the users' switches in the

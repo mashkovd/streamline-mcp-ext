@@ -30,7 +30,8 @@ extension, see the [guide](wiki/MCP.md).
 ## What counts as an answer
 
 - Streamline answers a request that it does not know with 200 and the page of its web interface, for any method. That page,
-  recognised by its title and root element, is `errNoRoute`: nothing was done, a newer version is needed. Any other HTML is unreadable.
+  recognised by its title and root element, is `errNoRoute`, and where something is read it says that a newer version is needed. Any other HTML is unreadable.
+  In answer to a change that page is unreadable as well: every supported version knows all changes that are made here, so it can only come from something in between, and that may have let the request through.
 - A status of success alone proves no change, since a proxy's page has one too. What 4.2.0 and 4.3.0 really answer:
 
   | Request | Answer |
@@ -46,8 +47,8 @@ extension, see the [guide](wiki/MCP.md).
   request reaches the REST handlers (`plainRefusals` in `host.go`). A redirect, a 408, a proxy's 403 or 404 is somebody else's and does not tell
   whether Streamline got the request, so the change is not known. For the same reason a 401 of that kind ends no connection.
 - A program in between can write JSON with a `message` too. For most reads that costs a wrong reason at most. For a change it would be told as
-  "nothing was changed", and for the check of a key it could end a connection, so there the words count as well (`knownRefusals`), and only for the request to which Streamline gives them: the role that it asks for, the number in the path, the
-  code of a 422. They were read off 4.2.0 and 4.3.0. Three of Streamline's own are left out: "authentication required" and
+  "nothing was changed", and for the check of a key it could end a connection, so there the words count as well (`knownRefusals`), and only for the request to which Streamline gives them: the role that it asks for, the number in the path, for a 422 the
+  code and the message, and in that the title of the release that was sent. In front of a reason that it finds while it starts a season it writes "grab pack: ", and nothing for a film or an episode. They were read off 4.2.0 and 4.3.0. Three of Streamline's own are left out: "authentication required" and
   "operation is not authorized", which it says only of requests without a key and of ones that it has no rule for, and any gateway can say them, and "request-only role cannot add directly", since the check of
   the role comes first and answers "member role required". The four plain texts count only as plain text. New words of a
   later Streamline are told as "not known" until they are added, which is the harmless mistake again.
@@ -92,6 +93,8 @@ extension, see the [guide](wiki/MCP.md).
 - `readTools` in `writes.go` lists what works without them, so a forgotten entry closes a new tool and does not open it.
 - Release searches count as writing. They store choices, cost every indexer a request, and Streamline refuses them to read-only keys.
 - `_meta["streamline/off"]` has the codes for the cards. It only hides buttons, the server refuses by itself.
+- `_meta["streamline/control"]` is false for an account that may not pause, resume, cancel or replace. It costs no request: `GET /auth/me`, which comes before every message, has the role. It is false only for the two lower roles by
+  name, so a role that this extension does not know keeps its buttons until Streamline refuses. That answer does not say whether the key may only read, and finding it out would take a further request with every call, or a change as a test.
 
 ## Jellyfin
 
@@ -114,6 +117,11 @@ extension, see the [guide](wiki/MCP.md).
 - Series are identified by TVDB, because that is what Streamline's REST takes to add one.
 - Adding takes two requests, since REST has no way to add a title unmonitored.
 - The start does not name its download. The new record is looked for by title, target and time, and one that is not certain is not named.
+  - It must have been created before the start was answered. Otherwise somebody who removes the new download and starts the same release while the answer is on its way leaves one match, the wrong one.
+    For a movie `dispatched_at` is that moment: Streamline takes it right after it has made the record, from the same clock, and both have microseconds at least.
+  - The start of a season or an episode is answered without a body. There the `Date` of the answer counts, also from Streamline's clock, plus the rest of its second, since most
+    records are made in the same second. What is left open is a removal and a second start within that second. The moment at which the answer arrives would leave open however long it takes.
+  - Of two dates, as a program in between may add its own, the earlier one counts. Without a date nothing is named: Streamline always sends it.
 - `seeders` is 0 in REST for "none" and for "not told"; `no_seeders` tells them apart.
 - The poster of a movie comes from `GET /search/movie` only, which asks TMDB. After a release search it is not asked again, because a silent TMDB would
   cost the releases. So the title search leaves the addresses in the store.
@@ -162,12 +170,18 @@ extension, see the [guide](wiki/MCP.md).
   answer says both. After a `DELETE` that was not confirmed the title is read: if it is there, the download counts as cancelled.
 - The proof begins at the latest after 14 seconds, that of a paused download after 10, and nothing is removed after 20, so that the call can still undo
   the stop and answer within Streamline's 30.
-- `note` is for people and models, `client_removal` and `shared_files` are for the cards, which read no words.
+- `note` is for people and models, `client_removal`, `shared_files` and `also_shared` are for the cards, which read no words. `shared_files` stays a single value, as in 0.5.0; what else holds is in the second field.
 - Streamline's own `/replace` chooses the release by itself and blocklists the old one. The choice of the person would not count.
 - The test of the download client before a replacement is an administrator's request. A key that could not cancel is refused there, before anything is started.
 - Names on disk are known for the built-in client only (`GET /torrents`, 404 without it). Beside another download of the title that has finished nothing is removed
   unless the names are known to differ: that one may be all there is of the title. Beside one that is still running a replacement spares the old download when the names are the same or that client's
   list cannot be read. When they are only not told, it goes on and says so, since cancelling later would remove the same files.
+- Downloads of other episodes are compared by what is known: the episodes in the name of the release, the hash of the torrent, and in the built-in client the name on disk. These lead to the same refusals as one title. For the rest
+  there is only a warning. A refusal beside every finished episode would leave nobody a way to cancel in a series that is loading, and the names of releases do not help: the case that was seen had two unlike ones and one folder.
+  - It is left out where it tells nothing: names that are known to differ, an imported episode, a failed one that has left no files or of which all episodes were imported since. Otherwise nearly every cancellation in a series would bring it, and nobody would read it.
+  - A dash in a name counts as a range only before an episode number, or before a number of its own of up to three digits, so `S02E07-1080p` and `S02E07-10bit` are one episode. A wrong reading costs a refusal, not a file.
+  - Such a range is kept as its two ends and compared in the order of season and episode, not as a list: over the end of a season nobody has to know how many episodes that one has, and a season pack is a range as well.
+  - If the built-in client's list cannot be read a second time, the names from the first reading stay: they do not change, and forgetting them would turn a refusal into a warning.
 - One that has left the queue is looked up in the history, always after the queue, so that one that moves in between is not missed. The first look reads all of it, the later ones what has changed since the call began.
   - A failed import leaves its files, and Streamline 4.3.0 says so with `retryable`. It is false as well once a person has blocked the release (`blocked_reason` `by_hand`), and that deletes nothing, so false counts only without
     that. 4.2.0 has no `retryable`; there only the words "rejected by user" say that the torrent was removed. Anything else is not known, and nothing is removed.
@@ -191,7 +205,7 @@ extension, see the [guide](wiki/MCP.md).
 - The words for a 401 are the server's own, held against its source by a test. A card cannot renew a token, so one 401 to its own call ends it, and a stored answer
   that says so only makes it ask once. "Nothing was changed" is said only for the server's own words, since it looks at the access before it does anything.
 - `tight` and `assemble` in `cards.go` take needless spaces and line breaks out and write `const` as `let`, to stay below 60,000 bytes: some chats refuse or cut a large page.
-  The card of titles has less than 100 bytes left. A text stands there once as a pair, English and Russian, which becomes one string with a bar in between.
+  The card of titles has less than 100 bytes left, so it does not say why a member has no buttons there; the card of downloads does. A text stands there once as a pair, English and Russian, which becomes one string with a bar in between.
 - The refusals beside another download of the title name tools and are long, as a model reads them. `words` in `card_releases.js` puts a short text in both languages in their place.
 
 ## Store

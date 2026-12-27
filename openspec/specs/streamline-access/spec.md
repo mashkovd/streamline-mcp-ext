@@ -73,6 +73,7 @@ incomplete or cannot be read. It SHALL NOT turn that into an empty list or "not 
 #### Scenario: A change that is refused in unknown words
 - **WHEN** a change gets a refusal in Streamline's form, JSON with a message, but not in words that Streamline 4.2.0 or 4.3.0 is known to use for this very request, such as a role that it does not have or does not ask for here
 - **THEN** it counts as not known, because something in between may have refused after it let the request through
+- **AND** so does a code that Streamline has, such as `grab_rejected`, with a message that it does not have for this request, or with the title of another release
 - **AND** so does "authentication required", which Streamline says only to a request without a key and any gateway can say
 
 #### Scenario: Something the result can do without
@@ -115,7 +116,11 @@ tell, and say in the answer what it cannot.
 
 #### Scenario: A request that this version does not know
 - **WHEN** Streamline answers a request with 200 and the page of its web interface, as it does for unknown addresses
-- **THEN** it counts as "nothing was done, a newer version is needed" and never as a success
+- **THEN** it counts as "a newer version is needed" when something was read, and never as a success
+
+#### Scenario: That page in answer to a change
+- **WHEN** a start, a pause, a resume, a cancellation or an add is answered with it, or with a page that has its marks
+- **THEN** the change counts as not known, since every supported version knows these requests and something in between may have sent the page after it let the request through
 
 #### Scenario: Another page in place of an answer
 - **WHEN** an HTML page comes that is not Streamline's own, such as the login page of a proxy

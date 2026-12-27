@@ -314,7 +314,7 @@ func TestCancelBesideAnother(t *testing.T) {
 		"its season":         {one, tv(8, "downloading", "season", 1, 0), `404 {"message":"x"}`, unchecked},
 		"its series":         {one, tv(8, "downloading", "series", 0, 0), `404 {"message":"x"}`, unchecked},
 		"scope not told":     {one, tv(8, "downloading", "", 1, 3), `404 {"message":"x"}`, unchecked},
-		"another episode":    {one, tv(8, "downloading", "episode", 1, 3), "", ""},
+		"another episode":    {one, tv(8, "downloading", "episode", 1, 3), "", "season"},
 		"another season":     {one, tv(8, "downloading", "season", 2, 0), "", ""},
 		"not read by itself": {film, unread(8, "New", "downloading", .1), fmt.Sprintf(named, "m"), ""},
 	} {
@@ -326,7 +326,7 @@ func TestCancelBesideAnother(t *testing.T) {
 		out, problem := newFake(t, answers).tool("cancel_download", `{"id":4,"confirm":true}`)
 		shared, _ := out["shared_files"].(string)
 		note, _ := out["note"].(string)
-		if problem != "" || out["status"] != "cancelled" || shared != tc.shared || strings.Contains(note, "Another download of this title") != (tc.shared != "") {
+		if problem != "" || out["status"] != "cancelled" || shared != tc.shared || strings.Contains(note, "Another download of this title") != (tc.shared == unchecked || tc.shared == same) {
 			t.Errorf("%s: got %v %q", name, out, problem)
 		}
 	}
@@ -490,7 +490,7 @@ func TestReplaceBesideOneThatHasLeft(t *testing.T) {
 	}{
 		"failed before":            {[]string{queued200(old)}, []string{history200(past(9, "failed", ""))}, "", "nothing was changed: another download of this title (id 9) has failed", nil},
 		"history unreadable":       {[]string{queued200(old)}, []string{"500 {}"}, "", "nothing was changed: the download history could not be read", nil},
-		"imported before":          {[]string{queued200(old), queued200(old, fresh), queued200(stopped, fresh)}, []string{history200(past(9, "completed", `,"imported_at":"2026-12-20T12:00:00Z"`)), nothing}, "replaced", "could not be checked", "unknown"},
+		"imported before":          {[]string{queued200(old), queued200(old, fresh), queued200(stopped, fresh)}, []string{history200(past(9, "completed", `,"imported_at":"2026-12-20T12:00:00Z"`)), nothing}, "replaced", "the other one loses its files as well|was imported before", "unknown"},
 		"fails after the start":    {[]string{queued200(old, twin), queued200(old, fresh)}, []string{nothing, late(9, "failed")}, "started_old_kept", "(id 9) has failed", nil},
 		"fails at last":            {[]string{queued200(old, twin), queued200(old, fresh, twin), queued200(stopped, fresh)}, []string{nothing, nothing, nothing, late(9, "failed")}, "started_old_kept", "(id 9) has failed", nil},
 		"gone after the start":     {[]string{queued200(old, twin), queued200(old, fresh)}, []string{nothing}, "started_old_kept", "(id 9) left the queue during this call", nil},
@@ -507,11 +507,30 @@ func TestReplaceBesideOneThatHasLeft(t *testing.T) {
 		f.answers["GET /activity/queue"], f.answers[hist] = tc.queue, tc.history
 		out, problem := f.tool("replace_download", fmt.Sprintf(`{"id":4,"choice_id":%q,"confirm":true}`, id))
 		note, _ := out["note"].(string)
-		has(t, problem+note, tc.says)
+		for _, says := range strings.Split(tc.says, "|") {
+			has(t, problem+note, says)
+		}
+		if also := fmt.Sprint(out["also_shared"]); (also == "[imported]") != strings.Contains(note, "was imported before") {
+			t.Errorf("%s: also_shared %s beside %q", name, also, note)
+		}
 		if status, _ := out["status"].(string); status != tc.want || out["shared_files"] != tc.shared || f.called("POST", "/movies/7/grab") != (tc.want != "") || f.called("DELETE", "/activity/queue/4") != (tc.want == "replaced") ||
 			tc.want == "" && len(f.store) != 1 {
 			t.Errorf("%s: got %v %q, sent %q", name, out, problem, f.changes())
 		}
+	}
+}
+
+// One that runs and one that was imported before are two risks, and both are told.
+func TestCancelTellsAllRisks(t *testing.T) {
+	twin := entry(8, "Twin", "downloading", .5)
+	f := newFake(t, map[string][]string{"GET /activity/queue": {queued200(entry(4, "Old", "downloading", .5), twin), queued200(entry(4, "Old", "paused", .5), twin)}, pause: {"204 "}, "DELETE /activity/queue/4": {"204 "},
+		clients: {external}, "GET /torrents": {`404 {"message":"x"}`}, hist: {history200(past(9, "completed", `,"imported_at":"2026-12-20T12:00:00Z"`)), nothing}})
+	out, problem := f.tool("cancel_download", `{"id":4,"confirm":true}`)
+	note, _ := out["note"].(string)
+	has(t, note, "Another download of this title is in the queue. It could not be checked")
+	has(t, note, "Another download of this title was imported before.")
+	if out["shared_files"] != "unknown" || fmt.Sprint(out["also_shared"]) != "[imported]" {
+		t.Errorf("got %v %q", out, problem)
 	}
 }
 
@@ -687,14 +706,37 @@ func TestReplaceOnOldStreamline(t *testing.T) {
 	has(t, problem, "could not read the blocklist")
 }
 
-// An unknown request is answered with 200 and a page. That is never a change that was made.
+// An unknown request is answered with 200 and a page. That is never a change that was made, and in answer to a change
+// that every version knows also no proof that nothing was done: something in between can send such a page.
 func TestUnknownRequestIsNoSuccess(t *testing.T) {
 	f := newFake(t, map[string][]string{pause: {shell}, "GET /activity/queue": {queued200(entry(4, "Film.Old", "downloading", .5))}})
 	_, problem := f.tool("control_download", `{"id":4,"action":"pause"}`)
-	has(t, problem, "nothing was changed, could not pause the download: this version of Streamline cannot do this")
-	f = alternatives(t, map[string][]string{pause: {shell}})
-	_, problem = f.tool("cancel_download", `{"id":4,"confirm":true}`)
-	has(t, problem, "the download was not cancelled: this version of Streamline cannot do this")
+	has(t, problem, "it is not known whether the download was paused")
+	// The queue and the history decide.
+	halted, start := queued200(entry(4, "Film.Old", "paused", .5)), queued200(entry(4, "Film.Old", "downloading", .5))
+	for want, tc := range map[string]map[string][]string{
+		"cancelled":          {pause: {shell}, "DELETE /activity/queue/4": {shell}, "GET /activity/queue": {start, halted, queued200()}},
+		"still in the queue": {pause: {"204 "}, "DELETE /activity/queue/4": {shell}, "GET /activity/queue": {start, halted}},
+		"could not show that it read the torrent after the stop": {pause: {shell}},
+	} {
+		f = alternatives(t, tc)
+		out, problem := f.tool("cancel_download", `{"id":4,"confirm":true}`)
+		if problem == "" {
+			problem = fmt.Sprint(out["status"])
+		}
+		has(t, problem, want)
+	}
+	f = newFake(t, map[string][]string{"POST /movies": {shell}, "GET /movies?page=1&limit=100": {`200 {"items":[{"id":7,"tmdb_id":50,"monitored":true}],"total":1}`}})
+	_, problem = f.tool("add_movie_to_library", `{"tmdb_id":50,"confirm":true}`)
+	has(t, problem, "the movie is in the library with library ID 7 and IS monitored")
+	// Where something is only read, the page means an old Streamline, or a wrong address of it.
+	f = newFake(t, map[string][]string{"GET /activity/queue": {shell}})
+	_, problem = f.tool("download_queue", `{}`)
+	has(t, problem, "could not read the download queue: this version of Streamline cannot do this, a newer one is needed")
+	f = newFake(t, map[string][]string{"GET /auth/me": {shell}})
+	if status, out := f.post(`{"jsonrpc":"2.0","id":1,"method":"ping"}`, nil); status != 502 || !strings.Contains(fmt.Sprint(out), "a newer one is needed") {
+		t.Errorf("got %d %v", status, out)
+	}
 }
 
 func TestReplaceTargets(t *testing.T) {
@@ -777,49 +819,51 @@ func TestReplace(t *testing.T) {
 		want, note, error string
 		sent              bool // the old one's cancellation
 	}{
-		"replaced":              {[]string{start, both, halt}, accepted, `404 {"message":"x"}`, "204 ", "replaced", "could not be checked", "", true},
-		"other name missing":    {[]string{start, both, halt}, accepted, `200 {"items":[{"hash":"h4","name":"n"},{"hash":"h8","name":""}]}`, "204 ", "replaced", "could not be checked", "", true},
-		"another one's name":    {[]string{start, queued200(old, fresh, third)}, accepted, `200 {"items":[{"hash":"h4","name":"n"},{"hash":"h8","name":"m"},{"hash":"h9","name":"N"}]}`, "", "started_old_kept", "same name", "", false},
-		"replaced twice":        {[]string{start, both, halt, only}, accepted, `404 {"message":"x"}`, gone404, "started_old_gone", "replaced twice", "", true},
-		"twice, a moment later": {[]string{start, both, halt, only}, accepted, `404 {"message":"x"}`, `404 {"message":"delete download record: ent: download_record not found"}`, "started_old_gone", "replaced twice", "", true},
-		"gone when stopped":     {[]string{start, both, only}, accepted, `404 {"message":"x"}`, "", "started_old_gone", "title was deleted from the library. In that case its torrent may still be", "", false},
-		"grab refused":          {[]string{start}, `422 {"code":"grab_rejected","message":"x"}`, "", "", "", "", "old download was left as it was", false},
-		"grab 403":              {[]string{start}, `403 {"message":"member role required"}`, "", "", "", "", "old download was left as it was", false},
-		"grab lost":             {[]string{start}, "", "", "", "unconfirmed", "not known whether", "", false},
-		"grab 500":              {[]string{start}, "500 {}", "", "", "unconfirmed", "not known whether", "", false},
-		"grab redirected":       {[]string{start}, "302 ", "", "", "unconfirmed", "not known whether", "", false},
-		"grab 403 of others":    {[]string{start}, "403 <html>", "", "", "unconfirmed", "not known whether", "", false},
-		"grab a page":           {[]string{start}, "200 <html>", "", "", "unconfirmed", "not known whether", "", false},
-		"grab other JSON":       {[]string{start}, `200 {"ok":true}`, "", "", "unconfirmed", "not known whether", "", false},
-		"new one not seen":      {[]string{start, start}, accepted, "", "", "started_old_kept", "could not be found", "", false},
-		"queue blind":           {[]string{start, "500 {}"}, accepted, "", "", "started_old_kept", "could not be found", "", false},
-		"new one in error":      {[]string{start, queued200(old, entry(8, "Film New", "error", 0))}, accepted, "", "", "started_old_kept", "reports an error", "", false},
-		"old one finished":      {[]string{start, queued200(entry(4, "Film.Old", "importing", 1), fresh)}, accepted, "", "", "started_old_kept", "being imported", "", false},
-		"old one gone":          {[]string{start, only}, accepted, "", "", "started_old_gone", "left the queue in the meantime", "", false},
-		"same name on disk":     {[]string{start, both}, accepted, `200 {"items":[{"hash":"H4","name":"n"},{"hash":"h8","name":"n"}]}`, "", "started_old_kept", "same name", "", false},
-		"same name at last":     {[]string{start, both, halt}, accepted, `404 {"message":"x"}|200 {"items":[{"hash":"h4","name":"n"},{"hash":"h8","name":"n"}]}`, "", "started_old_kept", "same name", "", false},
-		"other name on disk":    {[]string{start, both, halt}, accepted, `200 {"items":[{"hash":"h4","name":"n"},{"hash":"h8","name":"m"}]}`, "204 ", "replaced", "does not say whether that happened", "", true},
-		"new one done unseen":   {[]string{start, both, queued200(stopped, unread(8, "Film New", "downloading", 0))}, accepted, `404 {"message":"x"}`, "204 ", "replaced", "could not be checked", "", true},
-		"new one done":          {[]string{start, both, queued200(stopped, entry(8, "Film New", "downloading", 1))}, accepted, `404 {"message":"x"}`, "", "started_old_kept", "the new one has finished already", "", false},
-		"new one importing":     {[]string{start, queued200(old, entry(8, "Film New", "importing", 1))}, accepted, `404 {"message":"x"}`, "", "started_old_kept", "the new one has finished already", "", false},
-		"new one done, apart":   {[]string{start, both, queued200(stopped, entry(8, "Film New", "downloading", 1))}, accepted, `200 {"items":[{"hash":"h4","name":"n"},{"hash":"h8","name":"m"}]}`, "204 ", "replaced", "does not say whether", "", true},
-		"a third, running":      {[]string{queued200(old, third), queued200(old, fresh, third), queued200(stopped, fresh, third)}, accepted, `404 {"message":"x"}`, "204 ", "replaced", "could not be checked", "", true},
-		"a third, unread then":  {[]string{queued200(old, third), queued200(old, fresh, blind)}, accepted, `404 {"message":"x"}`, "", "started_old_kept", "another download of this title (id 9) is unfinished", "", false},
-		"a third, unread last":  {[]string{queued200(old, third), queued200(old, fresh, third), queued200(stopped, fresh, blind)}, accepted, `404 {"message":"x"}`, "", "started_old_kept", "another download of this title (id 9) is unfinished", "", false},
-		"a third, unread":       {[]string{queued200(old, blind)}, accepted, `404 {"message":"x"}`, "", "", "", "nothing was changed: Streamline does not show for certain that another download of this title (id 9)", false},
-		"names not readable":    {[]string{start, both}, accepted, "500 {}", "", "started_old_kept", "could not be read", "", false},
-		"cancel refused":        {[]string{start, both, halt}, accepted, `404 {"message":"x"}`, held409, "started_old_kept", "held for an import", "", true},
-		"cancel 403":            {[]string{start, both, halt}, accepted, `404 {"message":"x"}`, `403 {"message":"admin role required"}`, "started_old_kept", "admin role required", "", true},
-		"cancel, new words":     {[]string{start, both, halt, only}, accepted, `404 {"message":"x"}`, `403 {"message":"policy denied"}`, "replaced", "could not be checked", "", true},
-		"grab, new words":       {[]string{start}, `403 {"message":"policy denied"}`, "", "", "unconfirmed", "not known whether", "", false},
-		"cancel redirected":     {[]string{start, both, halt, only}, accepted, `404 {"message":"x"}`, "302 ", "replaced", "could not be checked", "", true},
-		"torrents 404 other":    {[]string{start, both}, accepted, "404 <html>", "", "started_old_kept", "could not be read", "", false},
-		"cancel lost, done":     {[]string{start, both, halt, only}, accepted, `404 {"message":"x"}`, "", "replaced", "could not be checked", "", true},
-		"cancel lost, blind":    {[]string{start, both, halt, "500 {}"}, accepted, `404 {"message":"x"}`, "", "started_old_unknown", "not known whether", "", true},
-		"cancel lost, there":    {[]string{start, both, halt, halt}, accepted, `404 {"message":"x"}`, "", "started_old_unknown", "still in the queue", "", true},
-		"finished unseen":       {[]string{start, both, queued200(entry(4, "Film.Old", "downloading", 1), fresh)}, accepted, `404 {"message":"x"}`, "", "started_old_kept", "it has finished", "", false},
-		"stop unconfirmed":      {[]string{start, both}, accepted, `404 {"message":"x"}`, "", "started_old_kept", "could not show that it read", "", false},
-		"cancel 500, there":     {[]string{start, both, halt, halt}, accepted, `404 {"message":"x"}`, "500 {}", "started_old_unknown", "may be deleted already", "", true},
+		"replaced":               {[]string{start, both, halt}, accepted, `404 {"message":"x"}`, "204 ", "replaced", "could not be checked", "", true},
+		"other name missing":     {[]string{start, both, halt}, accepted, `200 {"items":[{"hash":"h4","name":"n"},{"hash":"h8","name":""}]}`, "204 ", "replaced", "could not be checked", "", true},
+		"another one's name":     {[]string{start, queued200(old, fresh, third)}, accepted, `200 {"items":[{"hash":"h4","name":"n"},{"hash":"h8","name":"m"},{"hash":"h9","name":"N"}]}`, "", "started_old_kept", "same name", "", false},
+		"replaced twice":         {[]string{start, both, halt, only}, accepted, `404 {"message":"x"}`, gone404, "started_old_gone", "replaced twice", "", true},
+		"twice, a moment later":  {[]string{start, both, halt, only}, accepted, `404 {"message":"x"}`, `404 {"message":"delete download record: ent: download_record not found"}`, "started_old_gone", "replaced twice", "", true},
+		"gone when stopped":      {[]string{start, both, only}, accepted, `404 {"message":"x"}`, "", "started_old_gone", "title was deleted from the library. In that case its torrent may still be", "", false},
+		"grab refused":           {[]string{start}, `422 {"code":"grab_rejected","message":"this search result has expired; search again to grab it"}`, "", "", "", "", "old download was left as it was", false},
+		"grab refused by others": {[]string{start}, `422 {"code":"grab_rejected","message":"x"}`, "", "", "unconfirmed", "not known whether the chosen release was started", "", false},
+		"a page for the grab":    {[]string{start}, shell, "", "", "unconfirmed", "not known whether the chosen release was started", "", false},
+		"grab 403":               {[]string{start}, `403 {"message":"member role required"}`, "", "", "", "", "old download was left as it was", false},
+		"grab lost":              {[]string{start}, "", "", "", "unconfirmed", "not known whether", "", false},
+		"grab 500":               {[]string{start}, "500 {}", "", "", "unconfirmed", "not known whether", "", false},
+		"grab redirected":        {[]string{start}, "302 ", "", "", "unconfirmed", "not known whether", "", false},
+		"grab 403 of others":     {[]string{start}, "403 <html>", "", "", "unconfirmed", "not known whether", "", false},
+		"grab a page":            {[]string{start}, "200 <html>", "", "", "unconfirmed", "not known whether", "", false},
+		"grab other JSON":        {[]string{start}, `200 {"ok":true}`, "", "", "unconfirmed", "not known whether", "", false},
+		"new one not seen":       {[]string{start, start}, accepted, "", "", "started_old_kept", "could not be found", "", false},
+		"queue blind":            {[]string{start, "500 {}"}, accepted, "", "", "started_old_kept", "could not be found", "", false},
+		"new one in error":       {[]string{start, queued200(old, entry(8, "Film New", "error", 0))}, accepted, "", "", "started_old_kept", "reports an error", "", false},
+		"old one finished":       {[]string{start, queued200(entry(4, "Film.Old", "importing", 1), fresh)}, accepted, "", "", "started_old_kept", "being imported", "", false},
+		"old one gone":           {[]string{start, only}, accepted, "", "", "started_old_gone", "left the queue in the meantime", "", false},
+		"same name on disk":      {[]string{start, both}, accepted, `200 {"items":[{"hash":"H4","name":"n"},{"hash":"h8","name":"n"}]}`, "", "started_old_kept", "same name", "", false},
+		"same name at last":      {[]string{start, both, halt}, accepted, `404 {"message":"x"}|200 {"items":[{"hash":"h4","name":"n"},{"hash":"h8","name":"n"}]}`, "", "started_old_kept", "same name", "", false},
+		"other name on disk":     {[]string{start, both, halt}, accepted, `200 {"items":[{"hash":"h4","name":"n"},{"hash":"h8","name":"m"}]}`, "204 ", "replaced", "does not say whether that happened", "", true},
+		"new one done unseen":    {[]string{start, both, queued200(stopped, unread(8, "Film New", "downloading", 0))}, accepted, `404 {"message":"x"}`, "204 ", "replaced", "could not be checked", "", true},
+		"new one done":           {[]string{start, both, queued200(stopped, entry(8, "Film New", "downloading", 1))}, accepted, `404 {"message":"x"}`, "", "started_old_kept", "the new one has finished already", "", false},
+		"new one importing":      {[]string{start, queued200(old, entry(8, "Film New", "importing", 1))}, accepted, `404 {"message":"x"}`, "", "started_old_kept", "the new one has finished already", "", false},
+		"new one done, apart":    {[]string{start, both, queued200(stopped, entry(8, "Film New", "downloading", 1))}, accepted, `200 {"items":[{"hash":"h4","name":"n"},{"hash":"h8","name":"m"}]}`, "204 ", "replaced", "does not say whether", "", true},
+		"a third, running":       {[]string{queued200(old, third), queued200(old, fresh, third), queued200(stopped, fresh, third)}, accepted, `404 {"message":"x"}`, "204 ", "replaced", "could not be checked", "", true},
+		"a third, unread then":   {[]string{queued200(old, third), queued200(old, fresh, blind)}, accepted, `404 {"message":"x"}`, "", "started_old_kept", "another download of this title (id 9) is unfinished", "", false},
+		"a third, unread last":   {[]string{queued200(old, third), queued200(old, fresh, third), queued200(stopped, fresh, blind)}, accepted, `404 {"message":"x"}`, "", "started_old_kept", "another download of this title (id 9) is unfinished", "", false},
+		"a third, unread":        {[]string{queued200(old, blind)}, accepted, `404 {"message":"x"}`, "", "", "", "nothing was changed: Streamline does not show for certain that another download of this title (id 9)", false},
+		"names not readable":     {[]string{start, both}, accepted, "500 {}", "", "started_old_kept", "could not be read", "", false},
+		"cancel refused":         {[]string{start, both, halt}, accepted, `404 {"message":"x"}`, held409, "started_old_kept", "held for an import", "", true},
+		"cancel 403":             {[]string{start, both, halt}, accepted, `404 {"message":"x"}`, `403 {"message":"admin role required"}`, "started_old_kept", "admin role required", "", true},
+		"cancel, new words":      {[]string{start, both, halt, only}, accepted, `404 {"message":"x"}`, `403 {"message":"policy denied"}`, "replaced", "could not be checked", "", true},
+		"grab, new words":        {[]string{start}, `403 {"message":"policy denied"}`, "", "", "unconfirmed", "not known whether", "", false},
+		"cancel redirected":      {[]string{start, both, halt, only}, accepted, `404 {"message":"x"}`, "302 ", "replaced", "could not be checked", "", true},
+		"torrents 404 other":     {[]string{start, both}, accepted, "404 <html>", "", "started_old_kept", "could not be read", "", false},
+		"cancel lost, done":      {[]string{start, both, halt, only}, accepted, `404 {"message":"x"}`, "", "replaced", "could not be checked", "", true},
+		"cancel lost, blind":     {[]string{start, both, halt, "500 {}"}, accepted, `404 {"message":"x"}`, "", "started_old_unknown", "not known whether", "", true},
+		"cancel lost, there":     {[]string{start, both, halt, halt}, accepted, `404 {"message":"x"}`, "", "started_old_unknown", "still in the queue", "", true},
+		"finished unseen":        {[]string{start, both, queued200(entry(4, "Film.Old", "downloading", 1), fresh)}, accepted, `404 {"message":"x"}`, "", "started_old_kept", "it has finished", "", false},
+		"stop unconfirmed":       {[]string{start, both}, accepted, `404 {"message":"x"}`, "", "started_old_kept", "could not show that it read", "", false},
+		"cancel 500, there":      {[]string{start, both, halt, halt}, accepted, `404 {"message":"x"}`, "500 {}", "started_old_unknown", "may be deleted already", "", true},
 	} {
 		f := alternatives(t, map[string][]string{
 			"GET /activity/queue":      append([]string{start, start}, tc.queue...),

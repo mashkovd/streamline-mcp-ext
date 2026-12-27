@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	version = "0.5.0"
+	version = "0.5.1"
 
 	codeParse          = -32700
 	codeInvalidRequest = -32600
@@ -53,7 +53,7 @@ type httpRequest struct {
 // server is what one request needs from the outside, so tests can stand in
 // for the WebAssembly host.
 type server struct {
-	fetch   func(method, url string, headers map[string][]string, body []byte) (int, []byte, error)
+	fetch   func(method, url string, headers map[string][]string, body []byte) (int, map[string][]string, []byte, error)
 	choices choiceStore
 	writers writerStore
 	checks  checkStore
@@ -199,7 +199,7 @@ func (h *host) callTool(name string, raw json.RawMessage) (any, *rpcError) {
 	var err error
 	off := h.writesOff()
 	// Not for the model: the cards show no buttons for what is switched off.
-	meta := map[string]any{"streamline/off": codes(off), "streamline/jellyfin": h.jellyfin() != nil}
+	meta := map[string]any{"streamline/off": codes(off), "streamline/jellyfin": h.jellyfin() != nil, "streamline/control": h.mayControl()}
 	if !readTools[name] {
 		if err = refusal(off); err != nil && slices.ContainsFunc(off, func(s switchOff) bool { return s.code == "connection" }) {
 			meta["mcp/www_authenticate"] = []string{challenge(h.conn.issuer, scopeRead+" "+scopeWrite, "insufficient_scope", "this connection may only read")}

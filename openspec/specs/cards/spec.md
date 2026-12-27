@@ -117,6 +117,14 @@ download.
 - **WHEN** a season pack was started and the answer names no ID
 - **THEN** the card shows the whole queue and says that a pack that was loading already takes in the new episodes
 
+### Requirement: What another download may have lost
+After a removal or a replacement the card SHALL say what the answer says of the files of other downloads, also when that is
+more than one thing, and each thing once.
+
+#### Scenario: Another episode of the season
+- **WHEN** the answer has `season` in `shared_files` or in `also_shared`
+- **THEN** the card says that another download of the film or series may have lost files
+
 ### Requirement: Refusals are said in the words of the card
 A card SHALL say that nothing was changed only when the answer says so. A refusal beside another
 download of the title SHALL be said in a short text in the language of the card, with the ID of the
@@ -175,12 +183,21 @@ known.
 
 ### Requirement: Buttons follow what is allowed
 A card SHALL show no button for changes while the server reports that they are off, or after a
-refusal because of the role, and say the reason instead. The server SHALL check every press all the
+refusal because of the role, and say the reason instead. It SHALL show no Pause, Resume, Replace and Remove when the answer
+says that the role of the account does not allow them; the card of downloads SHALL then say who can. The server SHALL check every press all the
 same.
 
 #### Scenario: Changes are off
 - **WHEN** the answer names a switch that is off
 - **THEN** the card shows the data, the reason and what can be done about it
+
+#### Scenario: A member
+- **WHEN** a member opens the card of downloads, or starts a film in the card of titles
+- **THEN** the download is shown without buttons that change it, and nothing has to be pressed to find that out
+
+#### Scenario: Only a refusal can tell
+- **WHEN** the key of an administrator may only read, or the answer does not tell what the role allows
+- **THEN** the buttons are there until Streamline refuses the first press, and nothing is changed by it
 
 #### Scenario: The chat lets a card call no tools
 - **WHEN** the chat offers no calls to tools

@@ -542,7 +542,7 @@ func (o *oauth) client(id string) (oauthClient, error) {
 			return c, errors.New("Its address is not valid.")
 		}
 		u.Host += ":443" // Streamline compares the hosts list with the address as written
-		status, body, err := o.fetch("GET", u.String(), map[string][]string{"Accept": {"application/json"}}, nil)
+		status, _, body, err := o.fetch("GET", u.String(), map[string][]string{"Accept": {"application/json"}}, nil)
 		if err != nil {
 			return c, fmt.Errorf("Its description at %s could not be read. Whoever runs Streamline must list %s under \"hosts\" of this extension.", id, u.Host)
 		}

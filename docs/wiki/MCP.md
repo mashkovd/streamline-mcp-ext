@@ -427,7 +427,7 @@ are not passed on. A chat that shows a card is asked not to repeat its data.
   quality, translation, size and seeds, to sort and filter. "Seeds: unknown" means
   that the indexer gave no number. One is started by
   choosing it and pressing Download. The card then follows this download and has Pause, Resume and Remove
-  for it, which need the key of an administrator as everywhere. The buttons are missing when the start did not
+  for it, which need the key of an administrator as everywhere and are missing for other roles. They are also missing when the start did not
   give the ID of the download, since the one in the queue may be another. A second start of a release that is
   loading already is refused, and the card says so and shows the one that runs. The exception is a season pack
   that is started again for other episodes on Streamline 4.3.0: it joins the running download, which the card cannot name,
@@ -445,8 +445,9 @@ Each change is sent once. If the answer is lost, the card says that the outcome 
 not known and shows the queue; it never repeats a change by itself. After a change
 it waits two seconds, because Streamline shows the same queue for that long.
 When the connection has ended, a card that is still open drops its data and buttons at its next call and says to connect again.
-With changes switched off there are no buttons that change anything, only the reason. A refusal
-by role also takes the buttons away, in both cards. A client without cards gets
+With changes switched off there are no buttons that change anything, only the reason. For an account that is not an administrator's
+there are no Pause, Resume, Replace and Remove, and the card of downloads says who can do that. Whether a key may only read is not known before the first try. A refusal
+by role takes the buttons away, in both cards. A client without cards gets
 the same data as text.
 
 ## Cancel and replace
@@ -472,7 +473,8 @@ Without that proof the answer says that the download was not cancelled, and it g
 it was paused. If that fails too, the answer says that it may have been left paused, or may be running. One in an error may be left paused as well, and the answer says so. All this happens when Streamline cannot
 reach the client, the client answers slowly, or the torrent is no longer in it. In the last case an administrator can remove the entry in the web UI.
 
-**Another download of the same title**, that is of the same film or the same episode, or a season pack with that episode, may write to the same files, and these would go too. So nothing is removed beside one that has finished and is still in the queue
+**Another download of the same title**, that is of the same film or the same episode, or a season pack with that episode, may write to the same files, and these would go too. A release whose
+name has several episodes, such as `S02E07E08`, `S02E07-E08` or `S02E07-08`, is one of each of them, and `S01E12-S02E02` one of all from the first to the last, in both seasons. So nothing is removed beside one that has finished and is still in the queue
 (`NOT_CANCELLABLE`: it can go once the other one has been imported), nor beside one that is **not seen to be unfinished**, unless the names of their files are known to differ. The queue alone does not show it,
 as it repeats the last status and progress of a torrent that Streamline cannot read:
 
@@ -489,6 +491,14 @@ as it repeats the last status and progress of a torrent that Streamline cannot r
   tells only the second, so there every other failed download does.
 - It was **imported**: the download is removed, as the library has a file of its own. The torrent of the other one can lose the files that it shares; `shared_files` is then `imported`.
 - It left the queue during the call and is not in the history either, or the history cannot be read: nothing is removed. Try again.
+
+**Another episode of the same series** can have files in common with this one as well, when both torrents have one folder: a video with two episodes, or a small `Season.nfo`.
+
+- Streamline's built-in client tells the names on disk. So there all downloads of the series are compared, whatever their season, and one with the same name is treated like another download of the title.
+- With Transmission, qBittorrent and Deluge nobody can tell. The download is cancelled, as cancelling would be useless in a series otherwise, and `shared_files` is `season` if another episode of the season is in the queue, or its import
+  has failed and not all of its episodes were imported since. A failed release that runs over the end of a season, such as `S01E12-S02E02`, is told of even when they were. A name of whole seasons, such as `S01-S03`,
+  is compared only by the season that the download is filed under. The `note` has its ID. The person decides whether that matters: normally each torrent has files of its own.
+  Nothing is said of episodes that were imported, as the library has them and nearly every series would bring the warning. Their torrents can lose a file that they share.
 
 All of this is looked at before the download is stopped and again right before the removal. If it fails then, the download goes on as before.
 
@@ -510,12 +520,14 @@ those first.
 happens while the download is being cancelled, the answer says that the torrent may have been left in the client, paused or running.
 
 If another download of the same movie or episode is in the queue, `shared_files` is `same`
-when their files are the same, or `unknown` when that could not be checked, see below. If there is none in the queue but one that was imported before, it is `imported`. A `note` says all of this in words.
+when their files are the same, or `unknown` when that could not be checked, see below. One of another episode of the season gives `season`, and one that was imported before
+`imported`. When more than one of these holds, `shared_files` has the first in this order and `also_shared` lists the others. So a replacement beside a download that was imported before gives
+`unknown` for the new release and `imported` for the old one. A `note` says all of this in words.
 
 An answer counts only if it is Streamline's own, whether it says yes or no. If something else answers in its
 place, such as a proxy with its login page, a redirect or a 403 of its own, a start, a pause or a resume is
-reported as not known and never sent again by itself: look at the queue. A refusal counts only in the words that
-Streamline is known to use, since a proxy can refuse in the same form. Cancelling finds out by the queue
+reported as not known and never sent again by itself: look at the queue. The same holds for a page that looks like Streamline's own. A refusal counts only in the words that
+Streamline is known to use for that very request, since a proxy can refuse in the same form. Cancelling finds out by the queue
 and the history, adding a title by the library. One case cannot be told: something in between lets a start, a pause or a resume through and then answers with an exact copy of
 Streamline's own refusal. Then the answer says that nothing was started or changed, although it was.
 
@@ -551,9 +563,10 @@ An error means that nothing was started and the old download runs on.
 
 What Streamline's API leaves open:
 
-- **Downloads of different episodes of a series are not compared.** If two torrents write into the same folder and have a file in common, removing one deletes that file
-  for the other too, also when that one has finished, and the answer does not warn. Streamline names the files of its built-in client only, and refusing beside every finished episode of the
-  series would make cancelling useless. See the known issues in the [README](../../README.md#known-issues-in-050).
+- **Whether downloads of different episodes share files is not known** with Transmission, qBittorrent and Deluge, as Streamline names the files of its built-in client only. If two torrents write into the same folder and have a file
+  in common, removing one deletes that file for the other too, also when that one has finished. The answer can only warn, see above.
+- The episodes in the name of a release are found in the usual forms with a season and an episode number. Rarer ones, such as `S02E07+08`, `S02E07,08` or `S02E07v2-E08`, count as the first episode only, and then there is just the warning. The other way round, a short number right
+  after a dash counts as an episode, so `S02E07-5.1` is refused beside a finished S02E05: that one can go once the other has been imported. A torrent that holds more than its name says is not seen.
 - Between the proof and the removal, a moment later, another program can resume the torrent. If it finishes in that
   moment, its files are deleted. Another download of the title that writes to the same files can finish in that moment as well, and loses them. Streamline has no removal under a condition. Files in the
   library are not touched in any case.
@@ -614,8 +627,11 @@ minutes. Expired rows are deleted.
 4. Releases an indexer files only under Prowlarr category 8000 (Other) are not
    searched.
 5. Streamline does not say which download a start created. The extension looks
-   for it afterwards in the queue and the history. If it is not certain, the
-   answer has a `note` and no `download_id`.
+   for it afterwards in the queue and the history, among those that were created before
+   Streamline answered the start. If it is not certain, the
+   answer has a `note` and no `download_id`. For an episode or a season Streamline tells the time of
+   its answer in whole seconds only: a later download of the same release is still taken for the
+   right one if the right one was removed and the other started within that same second.
 6. `download_status` never says that a title is ready to play: `get_playback_status` does, with
    settings of the extension, not with the media servers of Streamline. In `download_status`,
    `jellyfin` is `unknown` (not checked) for an imported title; for TV too, or `not_applicable`
@@ -668,9 +684,9 @@ A list that could not be read completely is an error, never an empty result.
   - after a replacement both downloads may be running, or the old one is left paused: check the queue;
   - a title that was added may still be monitored, so that Streamline may download it by itself: turn
     monitoring off in Streamline. Adding it again does not, since a title that is there keeps its settings.
-- Tried by hand with made-up releases only. The code of this release, in the real ChatGPT on 27 December 2026: starting, pausing, resuming and removing a
+- Tried by hand with made-up releases only. Version 0.5.0, in the real ChatGPT on 27 December 2026: starting, pausing, resuming and removing a
   download in the card of a film. An earlier build, in the real ChatGPT and Claude on 26 December 2026: all cards, cancelling and replacing, adding an
-  exact match at once, and showing one card instead of two. The rest was tested in the stand and in Chromium. The check in Jellyfin was tested against
+  exact match at once, and showing one card instead of two. All else, with everything that is new in 0.5.1, was tested in the stand and in Chromium only. The check in Jellyfin was tested against
   an imitation, not with a real Jellyfin. Without the proxy rule
   the TypeScript SDK fails.
 - The key is pasted into the browser's own sign-in window. A browser inside an app

@@ -44,7 +44,9 @@ SENSELESS = {'a page of a proxy': dict(body='<!doctype html><title>Sign in</titl
 UNKNOWN_WORDS = dict(code=403, body='{"message":"policy denied"}')  # a refusal in Streamline's form that it never gives
 NO_ROLE = dict(code=403, body='{"message":"editor role required"}')  # Streamline has no such role
 NO_KEY = dict(code=401, body='{"message":"authentication required"}')  # Streamline's words for a request without a key, and a gateway's for any
-FOREIGN = {"a proxy's JSON": UNKNOWN_WORDS, 'a role that does not exist': NO_ROLE, 'a demand for a key': NO_KEY, 'a redirect': dict(code=302, body=''), 'HTTP 408': dict(code=408, body=''), "a proxy's 403": dict(code=403, body='<html>no</html>', ctype='text/html'),
+OWN_PAGE = dict(code=200, body='<!doctype html><title>Streamline</title><div id="app">Gateway: login required</div>', ctype='text/html')  # with the marks of Streamline's page
+OWN_CODE = dict(code=422, body='{"code":"grab_rejected","message":"Gateway failed after successful dispatch"}')  # Streamline's code, and not its words
+FOREIGN = {"a page like Streamline's own": OWN_PAGE, "Streamline's code with other words": OWN_CODE, "a proxy's JSON": UNKNOWN_WORDS, 'a role that does not exist': NO_ROLE, 'a demand for a key': NO_KEY, 'a redirect': dict(code=302, body=''), 'HTTP 408': dict(code=408, body=''), "a proxy's 403": dict(code=403, body='<html>no</html>', ctype='text/html'),
            "a proxy's 404": dict(code=404, body='<html>no</html>', ctype='text/html')}
 results, answers, scenarios = [], [], []
 issued = SignIn.secrets  # every code and token a sign-in gave
@@ -346,6 +348,8 @@ def roles(h, _):
     check('request_only cannot search releases', a.failed, a)
     done = [e for e in h.proxy.since(mark, '^(POST|PATCH)') if e.get('status', 0) < 300]
     check('no write of these was accepted by the host', not done, done)
+    told = {who: call(h, 'download_queue', {}, who).body['result']['_meta'].get('streamline/control') for who in ('admin', 'member', 'request_only', 'admin_read')}
+    check('the answers tell the cards whose role may change downloads', told == {'admin': True, 'member': False, 'request_only': False, 'admin_read': True}, told)
 
 
 @scenario
@@ -625,7 +629,69 @@ def grab_truth(h, _):
     same = h.fakes.releases[0]
     again = offer(h, 'search_movie_releases', {'movie_id': mid}, same)[t + 'AGAIN']['id']
     a = call(h, 'start_movie_download', {'choice_id': again, 'confirm': True})
-    check('a torrent already in the client is an error', a.failed and h.fakes.adds == adds + 1, a)
+    check('a torrent already in the client is an error, in the words that Streamline has for it', a.failed and h.fakes.adds == adds + 1 and says(a, 'already exists in the download client'), a)
+    args, adds = started('SPENT'), h.fakes.adds
+    with h.store_db() as db:
+        release, = db.execute('select release from choices where id=?', (args['choice_id'],)).fetchone()
+        db.execute('update choices set release=? where id=?', (json.dumps({**json.loads(release), 'download_url': 'slr1.x'}), args['choice_id']))
+    a = call(h, 'start_movie_download', args)
+    check('and so is a link that Streamline no longer takes', a.failed and h.fakes.adds == adds and says(a, 'release link has expired'), a)
+
+
+@scenario
+def whose_download(h, _):
+    """Streamline does not name the download that a start has made. A later one of the same release must not be taken for it."""
+    film, show = {'movie_id': ensure_movie(h, 157336)}, {'series_id': ensure_series(h, 81189), 'season': 2}
+    kinds = {'a film': ('movie', film, 'Interstellar 2014 1080p BluRay x264-{}'), 'an episode': ('series', {**show, 'episode': 11}, 'Breaking Bad S02E11 1080p BluRay x264-{}')}
+    for kind, (word, where, name) in kinds.items():
+        def pick(title, release, key='member'):
+            return {'choice_id': offer(h, f'search_{word}_releases', where, release, key=key)[title]['id'], 'confirm': True}
+
+        def clear():
+            for q in fresh_queue(h):
+                assert h.rest('DELETE', f"/activity/queue/{q['id']}")[0] == 204
+        # Streamline tells only whole seconds for an episode, so more than one start.
+        named = []
+        for n in range(1 if word == 'movie' else 4):
+            clear()
+            title = name.format(f'PLAIN{n}')
+            a = call(h, f'start_{word}_download', pick(title, h.fakes.release(title, 10**9)))
+            named.append(a.ok and [a.data.get('download_id')] == [q['id'] for q in titled(h, title)])
+        check(f'{kind}: a start names its download', all(named), (named, a))
+        row = titled(h, title)[0]
+        print('NOTE  created_at', row['created_at'], 'after an answer', a.data['dispatched_at'])
+
+        for replacing in (False, True):
+            clear()
+            title = name.format('TWICE' + str(int(replacing)))
+            release = h.fakes.release(title, 10**9)
+            if replacing:
+                old = name.format('BEFORE')
+                a = call(h, f'start_{word}_download', pick(old, h.fakes.release(old, 10**9)))
+                offered = alternatives(h, a.data['download_id'], release)
+                args, tool, key = {'id': a.data['download_id'], 'choice_id': offered.data['releases'][0]['id'], 'confirm': True}, 'replace_download', 'admin'
+            else:
+                args, tool, key = pick(title, release), f'start_{word}_download', 'member'
+            # An episode that is loading is wanted no more and cannot be searched, so then that is done later.
+            other = pick(title, release, 'member2') if word == 'movie' or not replacing else None
+            made = []
+
+            def again():
+                """Somebody removes the new download and starts the same release once more, before the answer arrives."""
+                made.append(next(q['id'] for q in fresh_queue(h) if q['title'] == title))
+                assert h.rest('DELETE', f'/activity/queue/{made[0]}')[0] == 204
+                if word == 'series':
+                    with h.core_db() as db:
+                        db.execute("update episodes set status='wanted' where number=11 and season_episodes in (select id from seasons where tv_show_seasons=? and number=2)", (show['series_id'],))
+                b = call(h, f'start_{word}_download', other or pick(title, release, 'member2'), 'member2')
+                assert b.ok and b.data.get('download_id'), b
+                made.append(b.data['download_id'])
+            with h.proxy.fault('^POST .*/grab$', then=again):
+                a = call(h, tool, args, key)
+            left = [q['id'] for q in fresh_queue(h) if q['title'] == title]
+            assert left == made[1:] and made[0] != made[1], (left, made)
+            check(f'{kind}, {"replaced" if replacing else "started"}: the new download was removed and started again by somebody else before the answer came: no ID is given', a.ok and 'download_id' not in a.data and says(a, 'could not be determined with certainty|could not be found in the queue with certainty'), (a, made))
+    clear()
 
 
 @scenario
@@ -1094,10 +1160,19 @@ def set_status(h, id, status):
         db.execute('update download_records set status=? where id=?', (status, id))
 
 
+def empty(h):
+    """Takes everything out of the queue. Streamline's own import can have put a finished one on hold by now, and gives that up only after a decision."""
+    for q in fresh_queue(h):
+        code, answer = h.rest('DELETE', f"/activity/queue/{q['id']}")
+        if code == 409:
+            set_status(h, q['id'], 'downloading')
+            code, answer = h.rest('DELETE', f"/activity/queue/{q['id']}")
+        assert code == 204, (code, answer, q)
+
+
 def alone(h):
     """Takes away what other scenarios have left: another download of the title, also one in the history, can forbid a removal."""
-    for q in fresh_queue(h):
-        assert h.rest('DELETE', f"/activity/queue/{q['id']}")[0] == 204
+    empty(h)
     while past := h.rest('GET', '/activity/history?limit=200')[1]['items']:
         for x in past:
             assert h.rest('DELETE', f"/activity/history/{x['id']}")[0] == 204
@@ -1196,7 +1271,7 @@ def cancel(h, _):
         a = call(h, 'cancel_download', {'id': d['id'], 'confirm': True}, 'admin')
     check('a page after the stop: the queue proves it, cancelled', a.ok and d['id'] not in ids(h), a)
 
-    others = {name: FOREIGN[name] for name in ('a redirect', "a proxy's 404", "a proxy's JSON")}  # each costs two or three waits for a new queue
+    others = {name: FOREIGN[name] for name in ('a redirect', "a proxy's 404", "a proxy's JSON", "a page like Streamline's own")}  # each costs two or three waits for a new queue
     for name, fault in others.items():
         d = begin(h, 'OTHER' + name[-3:].upper())
         with h.proxy.fault('/pause$', **fault):
@@ -1244,7 +1319,7 @@ def meanwhile(h, method, do, nth=1):
 @contextlib.contextmanager
 def no_history_after(h, method, nth=1):
     """The download history can be read until the nth call of this method of the download client, and not after it."""
-    rule = {'match': '/activity/history', 'code': 500, 'body': b'{}', 'ctype': 'application/json', 'forward': False}
+    rule = {'match': '/activity/history', 'code': 500, 'body': b'{}', 'ctype': 'application/json', 'forward': False, 'then': None}
     try:
         with meanwhile(h, method, lambda: h.proxy.rules.append(rule), nth):
             yield
@@ -1453,8 +1528,7 @@ def neighbour(h, _):
 
     def clear():
         h.fakes.hidden.clear()
-        for q in fresh_queue(h):
-            assert h.rest('DELETE', f"/activity/queue/{q['id']}")[0] == 204
+        empty(h)
 
     def both(name):
         """Two downloads of one title that write to one file, and a release that could replace the first."""
@@ -1593,6 +1667,13 @@ def out_of_the_queue(h, _):
     a = cancelled(old)
     check('beside one that was imported: cancelled, and says what that one may have lost', a.ok and a.data['shared_files'] == 'imported' and says(a, 'was imported before.*file of its own in the library') and deleted(old), a)
 
+    old, twin, choice = both('IMPORTEDSWAP')
+    end(twin, 'completed')
+    fresh_queue(h)
+    a = replaced(old, choice)
+    check('replaced beside one that was imported: says both, what the new one and what the imported one may have lost', a.ok and a.data['status'] == 'replaced' and (a.data['shared_files'], a.data['also_shared']) == ('unknown', ['imported'])
+          and says(a, 'is in the queue. It could not be checked.*was imported before') and deleted(old), a)
+
     for status, done in (('failed', False), ('completed', True)):
         old, twin, choice = both('LEAVES' + status.upper())
         with meanwhile(h, 'torrent-stop', lambda: end(twin, status)):
@@ -1616,7 +1697,121 @@ def out_of_the_queue(h, _):
 
 
 @scenario
-def packs(h, _):
+def other_episodes(h, hosts):
+    """Another episode of the series may share files. What is known counts like another download of the title, what is not known is said."""
+    where, common = {'series_id': ensure_series(h, 81189), 'season': 2}, ('Season.nfo', 10**6)
+
+    def begin_episode(h, episode, title):
+        title = f'Breaking Bad {title} 1080p BluRay x264-STAND'
+        pick = offer(h, 'search_series_releases', {**where, 'series_id': ensure_series(h, 81189), 'episode': episode}, h.fakes.release(title, 10**9))[title]['id']
+        a = call(h, 'start_series_download', {'choice_id': pick, 'confirm': True})
+        assert a.ok and a.data.get('download_id'), a
+        return next(q for q in fresh_queue(h) if q['id'] == a.data['download_id'])
+
+    def both(name, first='S02E07'):
+        """Two episodes in one folder, with one file that both torrents have."""
+        alone(h)
+        all = []
+        for n, title in ((7, first), (8, 'S02E08')):
+            r = f'Breaking Bad {title} 1080p BluRay x264-STAND'
+            files = [(f'Breaking.Bad.S02E{n:02}.1080p.mkv', 999 * 10**6), common]
+            release = h.fakes.release('Breaking.Bad.S02.' + name, 10**9, files)
+            release['title'] = r
+            pick = offer(h, 'search_series_releases', {**where, 'episode': n}, release)[r]['id']
+            a = call(h, 'start_series_download', {'choice_id': pick, 'confirm': True})
+            assert a.ok, a
+            all.append(next(q for q in fresh_queue(h) if q['id'] == a.data['download_id']))
+        a, b = [{f['name'] for f in h.fakes.torrents[d['torrent_hash']]['files']} for d in all]
+        assert len(a & b) == 1 and a != b, (a, b)
+        return *all, h.fakes.torrents[all[1]['torrent_hash']]
+
+    def finish(t):
+        t.update(status=6, percentDone=1, leftUntilDone=0, rateDownload=0, eta=-1)
+
+    def end(d, status):
+        finish(h.fakes.torrents[d['torrent_hash']])
+        with h.core_db() as db:
+            db.execute("update download_records set status=?, save_path='/somewhere', failure_reason=?, imported_at=case when ?='completed' then update_time end where id=?",
+                       (status, 'import: permission denied' if status == 'failed' else '', status, d['id']))
+
+    def cancelled(d, h=h):
+        return call(h, 'cancel_download', {'id': d['id'], 'confirm': True}, 'admin')
+
+    def deleted(d):
+        return (d['torrent_hash'], True) in h.fakes.removed
+    for name, change in (('running', None), ('finished', lambda d: finish(h.fakes.torrents[d['torrent_hash']])), ('finished and not readable', lambda d: (finish(h.fakes.torrents[d['torrent_hash']]), h.fakes.hidden.add(d['torrent_hash']))), ('failed', lambda d: end(d, 'failed'))):
+        old, other, t = both(name[:4].upper() + str(len(name)))
+        if change:
+            change(other)
+        a = cancelled(old)
+        h.fakes.hidden.clear()
+        check(f'another episode of the season is {name}: cancelled, and says that common files could not be ruled out', a.ok and a.data['shared_files'] == 'season' and says(a, f"does not say whether download {other['id']}, of another episode of this season, had files in common") and deleted(old), a)
+    old, other, t = both('IMPORTED')
+    end(other, 'completed')
+    a = cancelled(old)
+    check('it was imported: nothing is said, as the library has it', a.ok and 'shared_files' not in a.data and deleted(old), a)
+
+    old, other, t = both('SWAP')
+    a = alternatives(h, old['id'], h.fakes.release('Breaking Bad S02E07 1080p BluRay x264-OTHER', 10**9))
+    check('the same is said before a replacement is chosen', a.ok and says(a, 'The same goes for the downloads of other episodes of this season'), a)
+    a = call(h, 'replace_download', {'id': old['id'], 'choice_id': a.data['releases'][0]['id'], 'confirm': True}, 'admin')
+    check('and after it', a.ok and a.data['status'] == 'replaced' and a.data['shared_files'] == 'unknown' and a.data['also_shared'] == ['season'] and says(a, f"download {other['id']}, of another episode"), a)
+
+    # The name of the release says that it has both episodes.
+    for name, change, why in (('has finished', finish, '^NOT_CANCELLABLE: another download of this title has finished'), ('is not seen to be unfinished', lambda t: t.update(rateDownload=0, eta=-1), 'does not show for certain')):
+        other, old, _ = both('PAIR' + str(len(name)), 'S02E07E08')
+        t = h.fakes.torrents[other['torrent_hash']]
+        offered = alternatives(h, old['id'], h.fakes.release('Breaking Bad S02E08 1080p BluRay x264-OTHER', 10**9)).data['releases'][0]['id']
+        change(t)
+        adds = h.fakes.adds
+        a, b = cancelled(old), call(h, 'replace_download', {'id': old['id'], 'choice_id': offered, 'confirm': True}, 'admin')
+        check(f'a release of both episodes, filed under the other one, {name}: neither cancelled nor replaced', a.failed and says(a, why) and b.failed and says(b, 'nothing was changed') and not deleted(old) and h.fakes.adds == adds and h.fakes.torrents[old['torrent_hash']]['status'] == 4, (a, b))
+    t.update(status=4, rateDownload=1000, eta=100)
+    a = cancelled(old)
+    check('and once it shows a speed: cancelled', a.ok and a.data['shared_files'] == 'unknown' and deleted(old), a)
+    alone(h)
+
+    # A release can go on into the next season, and a pack of that one has the same episodes.
+    def crossing(season, episode, title, files):
+        release = h.fakes.release('Breaking.Bad.Both', 10**9, [(f'Breaking.Bad.S{s:02}E{e:02}.1080p.mkv', 10**8) for s, e in files])
+        release['title'] = r = f'Breaking Bad {title} 1080p BluRay x264-STAND'
+        pick = offer(h, 'search_series_releases', {**where, 'season': season, **({'episode': episode} if episode else {})}, release)[r]['id']
+        a = call(h, 'start_series_download', {'choice_id': pick, 'confirm': True})
+        assert a.ok and a.data.get('download_id'), a
+        return next(q for q in fresh_queue(h) if q['id'] == a.data['download_id'])
+    old, whole = crossing(1, 12, 'S01E12-S02E02', [(1, 12), (2, 1), (2, 2)]), crossing(2, None, 'S02', [(2, e) for e in range(1, 14)])
+    assert [d['episode']['scope'] for d in (old, whole)] == ['episode', 'season'], (old, whole)
+    assert len({f['name'] for f in h.fakes.torrents[old['torrent_hash']]['files']} & {f['name'] for f in h.fakes.torrents[whole['torrent_hash']]['files']}) == 2
+    finish(h.fakes.torrents[whole['torrent_hash']])
+    fresh_queue(h)
+    a = cancelled(old)
+    check('a release from one season into the next, beside the finished pack of that one: not cancelled', a.failed and says(a, '^NOT_CANCELLABLE: another download of this title has finished') and not deleted(old), a)
+    alone(h)
+
+    # The built-in client tells the names on disk, also those of another season.
+    h = hosts['builtin']
+    two = [begin_episode(h, n, f'S02E{n:02}') for n in (5, 6)]
+    a, b = [cancelled(d, h) for d in two]
+    check('two episodes cancelled one right after the other: nothing is said of the first, which is gone', a.ok and b.ok and 'shared_files' not in b.data and b.data['client_removal'] == 'confirmed', (a, b))
+    old, other = [begin_episode(h, n, f'S02E{n:02}') for n in (7, 8)]
+    a = cancelled(begin_episode(h, 9, 'S02E09'), h)
+    check('the built-in client has other names for the other episodes: cancelled, and nothing is said', a.ok and 'shared_files' not in a.data, a)
+    listed = h.rest('GET', '/torrents')[1]
+
+    def alike(**state):
+        return dict(code=200, body=json.dumps({**listed, 'items': [{**t, 'name': 'one name', **(state if t['hash'] == other['torrent_hash'] else {})} for t in listed['items']]}))
+    mark = len(h.proxy.log)
+    with h.proxy.fault('/torrents$', **alike(status='seeding', progress=1, size=9)):
+        a = cancelled(old, h)
+    check('it has one name for both and has finished the other one: not cancelled, and not stopped', a.failed and says(a, '^NOT_CANCELLABLE: another download') and not h.proxy.since(mark, '^DELETE|/pause$'), a)
+    with h.proxy.fault('/torrents$', **alike(status='stalled', progress=.4, size=9)):
+        a = cancelled(old, h)
+    check('one name, and the other one is unfinished: cancelled, and says that they shared the files', a.ok and a.data['shared_files'] == 'same', a)
+    assert h.rest('DELETE', f"/activity/queue/{other['id']}")[0] == 204
+
+
+@scenario
+def packs(h, hosts):
     """With download.selective_files, on by itself since 4.3.0, Streamline loads only the wanted episodes of a season pack, and a second start of it joins that download."""
     sid, title = ensure_series(h, 79126), 'The Wire S01 1080p BluRay x264-PACK'
     release = h.fakes.release(title, 6 * 10**8, pack('The Wire', 1, 10**8, 6))
@@ -1644,6 +1839,21 @@ def packs(h, _):
     a = call(h, 'cancel_download', {'id': row['id'], 'confirm': True}, 'admin')
     check('and it can be cancelled', a.ok and row['id'] not in ids(h), a)
     wanted(1, 12, 'wanted')
+
+    # The built-in client takes no second torrent of one name. Streamline words a refusal differently for a season than for an episode.
+    h = hosts['builtin']
+    sid, made = ensure_series(h, 81189), []
+    for season, episode in ((2, None), (3, None), (3, 1)):
+        release = h.fakes.release('Breaking.Bad.One.Name', 6 * 10**8, [(f'Breaking.Bad.S{season:02}E{e:02}.mkv', 10**8) for e in range(1, 7)])
+        release['title'] = r = f'Breaking Bad S{season:02}{f"E{episode:02}" if episode else ""} 1080p BluRay x264-NAME'
+        pick = offer(h, 'search_series_releases', {'series_id': sid, 'season': season, **({'episode': episode} if episode else {})}, release)[r]['id']
+        a = call(h, 'start_series_download', {'choice_id': pick, 'confirm': True})
+        if season == 2:
+            assert a.ok, a
+            made = ids(h)
+        else:
+            check(f'{"an episode" if episode else "a season pack"} that the client refuses: says that nothing was started', a.failed and says(a, 'Streamline rejected this release; nothing was started') and ids(h) == made, a)
+    alone(h)
 
 
 @scenario
@@ -1926,14 +2136,16 @@ def replace(h, _):
             a = call(h, 'replace_download', args, 'admin')
         return a, *running(d, title)
     gone, broken = dict(code=None), dict(code=500)
-    for name, fault in (('refused', dict(code=422, body='{"code":"grab_rejected","message":"no"}')), ('answered 403', dict(code=403, body='{"message":"member role required"}'))):
+    for name, fault in (('refused', dict(code=422, body='{"code":"grab_rejected","message":"this search result has expired; search again to grab it"}')), ('answered 403', dict(code=403, body='{"message":"member role required"}'))):
         a, old, new = attempt('A' + name[:3].upper() + name[-1], ('/grab$', fault))
         check(f'start {name}: an error, the old download runs on', a.failed and old and not new and says(a, 'left as it was'), a)
     for name, fault, came in (('lost before it started', gone, False), ('lost after it started', dict(code=None, forward=True), True),
                               ('500 after it started', dict(code=500, forward=True), True),
                               ('page of a proxy', dict(code=200, **SENSELESS['a page of a proxy']), False),
                               ('redirected after it started', dict(FOREIGN['a redirect'], forward=True), True),
-                              ('refused by a proxy after it started', dict(UNKNOWN_WORDS, forward=True), True)):
+                              ('refused by a proxy after it started', dict(UNKNOWN_WORDS, forward=True), True),
+                              ("a page like Streamline's own after it started", dict(OWN_PAGE, forward=True), True),
+                              ("Streamline's code with other words after it started", dict(OWN_CODE, forward=True), True)):
         a, old, new = attempt('B' + name[0] + name.split()[1][0].upper(), ('/grab$', fault))
         check(f'start {name}: unconfirmed, the old download runs on',
               a.ok and a.data['status'] == 'unconfirmed' and a.data.get('note') and old and bool(new) == came, a)
@@ -2377,7 +2589,7 @@ def oauth_rights(_, hosts):
     check('and the answer asks for the missing scope', meta['streamline/off'] == ['connection'] and 'error="insufficient_scope"' in meta['mcp/www_authenticate'][0]
           and pointer(h) in meta['mcp/www_authenticate'][0], meta)
     a = use(h, t['access_token'], 'download_queue')
-    check('reading works', a.ok and a.body['result']['_meta'] == {'streamline/off': ['connection'], 'streamline/jellyfin': False}, a)
+    check('reading works', a.ok and a.body['result']['_meta'] == {'streamline/off': ['connection'], 'streamline/jellyfin': False, 'streamline/control': True}, a)
     check('a read-only connection stays one after a refresh', SignIn(h, 'admin').refresh(t['refresh_token'])[1].get('scope') == READ)
     t = SignIn(h, 'admin').tokens('admin_read')
     a = use(h, t['access_token'], 'add_movie_to_library', {'tmdb_id': 949, 'confirm': True})
@@ -2722,7 +2934,7 @@ def readme(_, hosts):
     h.make_keys()
     a = call(h, 'get_playback_status', {'movie_id': ensure_movie(h, 157336)}, 'admin')
     check('with the check in Jellyfin', a.ok and a.data['reason'] == 'not_downloaded', a)
-    check('changes and signing in', a.body['result']['_meta'] == {'streamline/off': ['account'], 'streamline/jellyfin': True}
+    check('changes and signing in', a.body['result']['_meta'] == {'streamline/off': ['account'], 'streamline/jellyfin': True, 'streamline/control': True}
           and get(h.url + '/extensions/mcp/.well-known/oauth-protected-resource')[0] == 200, a)
 
 

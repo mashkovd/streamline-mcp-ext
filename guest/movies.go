@@ -266,11 +266,11 @@ func startMovieDownload(h *host, a args) (any, error) {
 		return nil, err
 	}
 	start := h.now()
-	at, err := h.grab(fmt.Sprintf("/movies/%d/grab", c.target.Movie), c)
+	at, until, err := h.grab(fmt.Sprintf("/movies/%d/grab", c.target.Movie), c)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]any{"movie_id": c.target.Movie, "dispatched_at": at}
-	h.addDownloadID(out, c.target, r.Title, start)
+	h.addDownloadID(out, c.target, r.Title, start, until)
 	return out, nil
 }

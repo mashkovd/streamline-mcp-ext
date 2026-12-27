@@ -28,6 +28,7 @@ type fakeHost struct {
 	expires map[string]time.Time
 	clock   time.Time
 	logged  []string
+	dates   []string                                 // the Date of every answer, by default the clock's
 	live    func(method, path string) (string, bool) // answers before the table does, see cancel_test.go
 	pass    func(time.Duration)                      // lets time go by, or nil to only move the clock
 
@@ -92,17 +93,17 @@ func (f *fakeHost) setWriter(user uint32, on bool) error {
 	return nil
 }
 
-func (f *fakeHost) fetch(method, url string, headers map[string][]string, body []byte) (int, []byte, error) {
+func (f *fakeHost) fetch(method, url string, headers map[string][]string, body []byte) (int, map[string][]string, []byte, error) {
 	if query, ok := strings.CutPrefix(url, "http://127.0.0.1:8096/Items?"); ok && f.jelly != nil {
 		f.asked = append(f.asked, call{method, query, string(body), headers})
 		q, _ := neturl.ParseQuery(query)
 		if f.jelly(q) == "" {
-			return 0, nil, errors.New("connection to http://secret-address failed")
+			return 0, nil, nil, errors.New("connection to http://secret-address failed")
 		}
 		var status int
 		answer := f.jelly(q)
 		fmt.Sscan(answer[:3], &status)
-		return status, []byte(answer[4:]), nil
+		return status, nil, []byte(answer[4:]), nil
 	}
 	path, ok := strings.CutPrefix(url, "http://127.0.0.1:8080/api/v1")
 	if !ok {
@@ -117,17 +118,21 @@ func (f *fakeHost) fetch(method, url string, headers map[string][]string, body [
 	}
 	if len(queue) == 0 {
 		f.t.Errorf("unexpected call %s %s", method, path)
-		return 500, nil, nil
+		return 500, nil, nil, nil
 	}
 	if len(queue) > 1 {
 		f.answers[method+" "+path] = queue[1:]
 	}
 	if queue[0] == "" {
-		return 0, nil, errors.New("connection to http://secret-address failed")
+		return 0, nil, nil, errors.New("connection to http://secret-address failed")
 	}
 	var status int
 	fmt.Sscan(queue[0][:3], &status)
-	return status, []byte(queue[0][4:]), nil
+	dates := f.dates
+	if dates == nil {
+		dates = []string{f.clock.Format("Mon, 02 Jan 2006 15:04:05 GMT")}
+	}
+	return status, map[string][]string{"Date": dates}, []byte(queue[0][4:]), nil
 }
 
 // The store of the module does this in SQL, which only the stand can run.
@@ -260,6 +265,22 @@ func TestCredentials(t *testing.T) {
 				c.headers["X-Forwarded-For"][0] != "192.0.2.7" {
 				t.Errorf("%s: wrong headers %v", name, c.headers)
 			}
+		}
+	}
+}
+
+// The answers tell the cards whether the role may change downloads, from what is read of the key anyway.
+func TestAnswersTellTheRole(t *testing.T) {
+	for me, want := range map[string]bool{`{"id":5,"role":"admin"}`: true, `{"id":5,"role":"member"}`: false, `{"id":5,"role":"request_only"}`: false, `{"id":5}`: true, `{"id":5,"role":"new"}`: true} {
+		f := newFake(t, map[string][]string{"GET /auth/me": {"200 " + me}, "GET /activity/queue": {queued200()}})
+		for _, tool := range []string{"download_queue", "get_series_details"} { // the second one fails
+			_, out := f.post(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"`+tool+`","arguments":{}}}`, nil)
+			if got := out["result"].(map[string]any)["_meta"].(map[string]any)["streamline/control"]; got != want {
+				t.Errorf("%s, %s: got %v", me, tool, got)
+			}
+		}
+		if len(f.calls) != 3 {
+			t.Errorf("%s: %d requests", me, len(f.calls))
 		}
 	}
 }
