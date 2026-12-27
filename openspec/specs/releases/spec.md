@@ -85,6 +85,10 @@ seconds that Streamline gives a call, see `streamline-access`.
 - **WHEN** Streamline does not answer the start, answers with a server error, or something else answers in its place, such as a proxy with a page, a redirect or a refusal of its own
 - **THEN** the tool gives an error saying that the start is unconfirmed and to check the queue, and the ID is used up
 
+#### Scenario: Streamline refuses a season pack
+- **WHEN** Streamline refuses the start of a season for lack of space, a full client, an unusable name or no wanted file, with "grab pack: " in front of its reason
+- **THEN** the answer says that nothing was started, as for a film or an episode
+
 #### Scenario: Too little time left
 - **WHEN** 12 seconds of the call have passed before the start is sent
 - **THEN** it is not sent, the tool says that the download was not started, and the ID is used up

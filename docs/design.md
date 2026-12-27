@@ -48,7 +48,7 @@ extension, see the [guide](wiki/MCP.md).
   whether Streamline got the request, so the change is not known. For the same reason a 401 of that kind ends no connection.
 - A program in between can write JSON with a `message` too. For most reads that costs a wrong reason at most. For a change it would be told as
   "nothing was changed", and for the check of a key it could end a connection, so there the words count as well (`knownRefusals`), and only for the request to which Streamline gives them: the role that it asks for, the number in the path, for a 422 the
-  code and the message, and in that the title of the release that was sent. They were read off 4.2.0 and 4.3.0. Three of Streamline's own are left out: "authentication required" and
+  code and the message, and in that the title of the release that was sent. In front of a reason that it finds while it starts a season it writes "grab pack: ", and nothing for a film or an episode. They were read off 4.2.0 and 4.3.0. Three of Streamline's own are left out: "authentication required" and
   "operation is not authorized", which it says only of requests without a key and of ones that it has no rule for, and any gateway can say them, and "request-only role cannot add directly", since the check of
   the role comes first and answers "member role required". The four plain texts count only as plain text. New words of a
   later Streamline are told as "not known" until they are added, which is the harmless mistake again.

@@ -1783,7 +1783,7 @@ def other_episodes(h, hosts):
 
 
 @scenario
-def packs(h, _):
+def packs(h, hosts):
     """With download.selective_files, on by itself since 4.3.0, Streamline loads only the wanted episodes of a season pack, and a second start of it joins that download."""
     sid, title = ensure_series(h, 79126), 'The Wire S01 1080p BluRay x264-PACK'
     release = h.fakes.release(title, 6 * 10**8, pack('The Wire', 1, 10**8, 6))
@@ -1811,6 +1811,21 @@ def packs(h, _):
     a = call(h, 'cancel_download', {'id': row['id'], 'confirm': True}, 'admin')
     check('and it can be cancelled', a.ok and row['id'] not in ids(h), a)
     wanted(1, 12, 'wanted')
+
+    # The built-in client takes no second torrent of one name. Streamline words a refusal differently for a season than for an episode.
+    h = hosts['builtin']
+    sid, made = ensure_series(h, 81189), []
+    for season, episode in ((2, None), (3, None), (3, 1)):
+        release = h.fakes.release('Breaking.Bad.One.Name', 6 * 10**8, [(f'Breaking.Bad.S{season:02}E{e:02}.mkv', 10**8) for e in range(1, 7)])
+        release['title'] = r = f'Breaking Bad S{season:02}{f"E{episode:02}" if episode else ""} 1080p BluRay x264-NAME'
+        pick = offer(h, 'search_series_releases', {'series_id': sid, 'season': season, **({'episode': episode} if episode else {})}, release)[r]['id']
+        a = call(h, 'start_series_download', {'choice_id': pick, 'confirm': True})
+        if season == 2:
+            assert a.ok, a
+            made = ids(h)
+        else:
+            check(f'{"an episode" if episode else "a season pack"} that the client refuses: says that nothing was started', a.failed and says(a, 'Streamline rejected this release; nothing was started') and ids(h) == made, a)
+    alone(h)
 
 
 @scenario

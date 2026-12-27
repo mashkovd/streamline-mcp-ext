@@ -95,22 +95,29 @@ var knownRefusals = []struct {
 	{regexp.MustCompile(`^PATCH /movies/(\d+)$`), map[int]string{403: `member role required`, 404: `movie # not found`}, ""},
 	{regexp.MustCompile(`^PATCH /series/(\d+)$`), map[int]string{403: `member role required`, 404: `tv show # not found`}, ""},
 	{regexp.MustCompile(`^POST /movies/(\d+)/grab$`), map[int]string{403: `member role required`, 404: `movie # not found`, 422: grabWords}, "grab_rejected"},
-	{regexp.MustCompile(`^POST /series/(\d+)/(?:seasons|episodes)/\d+/grab$`), map[int]string{403: `member role required`, 404: `tv show # not found`, 422: grabWords + `|release contains no wanted (?:episode )?file: @`}, "grab_rejected"},
+	{regexp.MustCompile(`^POST /series/(\d+)/episodes/\d+/grab$`), map[int]string{403: `member role required`, 404: `tv show # not found`, 422: grabWords + noneWanted}, "grab_rejected"},
+	{regexp.MustCompile(`^POST /series/(\d+)/seasons/\d+/grab$`), map[int]string{403: `member role required`, 404: `tv show # not found`, 422: `(?:` + ofPack + `)?(?:` + grabWords + noneWanted + `)`}, "grab_rejected"},
 	{regexp.MustCompile(`^POST /activity/queue/\d+/(?:pause|resume)$`), map[int]string{403: `admin role required`, 404: `ent: download_record not found`, 409: heldWords}, ""},
 	{regexp.MustCompile(`^DELETE /activity/queue/\d+$`), map[int]string{403: `admin role required`, 404: `(?:delete download record: )?ent: download_record not found`, 409: heldWords}, ""},
 }
 
 const heldWords = `download is held; resolve it via POST /downloads/\{id\}/resolve`
 
-// grabWords are all reasons that Streamline has for grab_rejected at the start of a film, and but one of those for an
-// episode. Each comes before it has given the torrent to a download client.
+// grabWords are all reasons that Streamline has for grab_rejected at the start of a film, and noneWanted is one more for a
+// series. Each comes before it has given the torrent to a download client. For a season it puts ofPack in front of those
+// that it finds out while it starts the release, and not of those from before that.
 const grabWords = `@ is already in the download client` +
 	`|this search result has expired; search again to grab it` +
 	`|(?:fetch torrent: )?download URL does not belong to a configured indexer(?:: unparseable URL|: unsupported scheme ".*")?` +
-	`|fetch torrent: request to \S+ failed: transport error` +
+	`|fetch torrent: request to (?:\S+|<redacted url>) failed: transport error` +
 	`|not enough space on the download disk: needs \S+ GB, \S+ GB free with \S+ GB still downloading and \S+ GB kept in reserve: @` +
 	`|add torrent: download client holds its maximum number of torrents` +
 	`|add torrent: torrent name cannot be used in the download path: ".*" (?:is already the name of another torrent or of other files there|is not a plain folder name)`
+
+const (
+	noneWanted = `|release contains no wanted (?:episode )?file: @`
+	ofPack     = "grab pack: "
+)
 
 // known says that Streamline gives this refusal to this request, which was sent with this body.
 func (e *hostError) known(method, path string, sent any) bool {

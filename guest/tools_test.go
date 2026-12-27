@@ -230,29 +230,41 @@ func TestKnownRefusals(t *testing.T) {
 
 // A start is refused only in the words of Streamline 4.2.0 and 4.3.0, and only for the release that was sent.
 func TestKnownReasonsOfARefusedStart(t *testing.T) {
-	const film, episode = "/movies/7/grab", "/series/7/episodes/8/grab"
+	const film, episode, season = "/movies/7/grab", "/series/7/episodes/8/grab", "/series/7/seasons/8/grab"
+	const series, all = episode + season, film + episode + season
 	sent := json.RawMessage(`{"title":"Film (2014) [1080p] a+b","download_url":"x"}`)
 	for words, want := range map[string]string{
-		"Film (2014) [1080p] a+b is already in the download client":                                     film + episode,
+		"Film (2014) [1080p] a+b is already in the download client":                                     all,
 		"Film 2014 1080p a+b is already in the download client":                                         "",
 		"another release is already in the download client":                                             "",
-		"this search result has expired; search again to grab it":                                       film + episode,
-		"release contains no wanted episode file: Film (2014) [1080p] a+b":                              episode,
-		"release contains no wanted file: Film (2014) [1080p] a+b":                                      episode,
+		"this search result has expired; search again to grab it":                                       all,
+		"release contains no wanted episode file: Film (2014) [1080p] a+b":                              series,
+		"release contains no wanted file: Film (2014) [1080p] a+b":                                      series,
 		"release contains no wanted file":                                                               "",
-		"download URL does not belong to a configured indexer":                                          film + episode,
-		"download URL does not belong to a configured indexer: unparseable URL":                         film + episode,
-		`fetch torrent: download URL does not belong to a configured indexer: unsupported scheme "ftp"`: film + episode,
-		"fetch torrent: request to https://tracker.invalid/x failed: transport error":                   film + episode,
-		"not enough space on the download disk: needs 3.0 GB, 1.0 GB free with 0.0 GB still downloading and 5.0 GB kept in reserve: Film (2014) [1080p] a+b": film + episode,
+		"download URL does not belong to a configured indexer":                                          all,
+		"download URL does not belong to a configured indexer: unparseable URL":                         all,
+		`fetch torrent: download URL does not belong to a configured indexer: unsupported scheme "ftp"`: all,
+		"fetch torrent: request to https://tracker.invalid/x failed: transport error":                   all,
+		"not enough space on the download disk: needs 3.0 GB, 1.0 GB free with 0.0 GB still downloading and 5.0 GB kept in reserve: Film (2014) [1080p] a+b": all,
 		"not enough space on the download disk":                             "",
-		"add torrent: download client holds its maximum number of torrents": film + episode,
-		`add torrent: torrent name cannot be used in the download path: "a" is already the name of another torrent or of other files there`: film + episode,
-		`add torrent: torrent name cannot be used in the download path: "../a" is not a plain folder name`:                                  film + episode,
-		"Gateway failed after successful dispatch": "",
+		"add torrent: download client holds its maximum number of torrents": all,
+		`add torrent: torrent name cannot be used in the download path: "a" is already the name of another torrent or of other files there`:                             all,
+		`add torrent: torrent name cannot be used in the download path: "../a" is not a plain folder name`:                                                              all,
+		"grab pack: fetch torrent: request to https://tracker.invalid/x failed: transport error":                                                                        season,
+		"grab pack: not enough space on the download disk: needs 3.0 GB, 1.0 GB free with 0.0 GB still downloading and 5.0 GB kept in reserve: Film (2014) [1080p] a+b": season,
+		"grab pack: add torrent: download client holds its maximum number of torrents":                                                                                  season,
+		`grab pack: add torrent: torrent name cannot be used in the download path: "../a" is not a plain folder name`:                                                   season,
+		"grab pack: release contains no wanted file: Film (2014) [1080p] a+b":                                                                                           season,
+		"grab pack: release contains no wanted episode file: Film (2014) [1080p] a+b":                                                                                   season,
+		"grab pack: release contains no wanted file: another":                                                                                                           "",
+		"grab pack: ":              "",
+		"grab pack: anything else": "",
+		"fetch torrent: request to <redacted url> failed: transport error":   all,
+		"fetch torrent: request to one or two words failed: transport error": "",
+		"Gateway failed after successful dispatch":                           "",
 		"": "",
 	} {
-		for _, path := range []string{film, episode} {
+		for _, path := range []string{film, episode, season} {
 			e := hostError{status: 422, code: "grab_rejected", body: words}
 			if got := e.known("POST", path, sent); got != strings.Contains(want, path) {
 				t.Errorf("%s: %q known is %t", path, words, got)
@@ -564,15 +576,22 @@ func TestSeriesDownload(t *testing.T) {
 			t.Errorf("%q: %d starts", answer, n)
 		}
 	}
-	// What it is refused for, in the words of 4.2.0 and of 4.3.0.
-	for _, words := range []string{"episode file", "file"} {
+	// What a season is refused for, in the words of 4.2.0 and of 4.3.0.
+	for words, want := range map[string]string{
+		"grab pack: release contains no wanted episode file: Show S01":                                                                                    "the release holds no wanted episode; nothing was started",
+		"grab pack: release contains no wanted file: Show S01":                                                                                            "the release holds no wanted episode; nothing was started",
+		"grab pack: add torrent: download client holds its maximum number of torrents":                                                                    "Streamline rejected this release; nothing was started, choose another",
+		"grab pack: not enough space on the download disk: needs 6.5 GB, 1.0 GB free with 0.0 GB still downloading and 10.0 GB kept in reserve: Show S01": "not enough space on the download disk; nothing was started",
+		"Show S01 is already in the download client":                                                                                                      "release already exists in the download client",
+		"this search result has expired; search again to grab it":                                                                                         "the release link has expired; search again",
+	} {
 		f := newFake(t, map[string][]string{
 			"GET /series/3": {good}, "POST /series/3/seasons/1/search": {`200 {"items":[{"title":"Show S01","size":50}]}`},
-			"POST /series/3/seasons/1/release-files": {small}, "POST /series/3/seasons/1/grab": {`422 {"code":"grab_rejected","message":"release contains no wanted ` + words + `: Show S01"}`},
+			"POST /series/3/seasons/1/release-files": {small}, "POST /series/3/seasons/1/grab": {`422 {"code":"grab_rejected","message":"` + words + `"}`},
 		})
 		out, _ := f.tool("search_series_releases", `{"series_id":3,"season":1}`)
 		_, problem := f.tool("start_series_download", fmt.Sprintf(`{"choice_id":%q,"confirm":true}`, out["releases"].([]any)[0].(map[string]any)["id"]))
-		has(t, problem, "the release holds no wanted episode; nothing was started")
+		has(t, problem, want)
 	}
 	for _, in := range []string{`{"series_id":3,"season":1,"episode":3}`, `{"series_id":3,"season":1,"episode":4}`, `{"series_id":3,"season":1,"episode":5}`, `{"series_id":3,"season":9}`} {
 		if _, problem := newFake(t, map[string][]string{"GET /series/3": {good}}).tool("search_series_releases", in); !strings.Contains(problem, "no aired episode is wanted") {

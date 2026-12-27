@@ -214,19 +214,22 @@ func (h *host) grab(path string, c *choice) (at, until time.Time, err error) {
 // notStarted explains a grab that failed, or may have.
 func notStarted(err error) error {
 	var e *hostError
-	errors.As(err, &e)
+	reason := ""
+	if errors.As(err, &e) {
+		reason = strings.TrimPrefix(e.body, ofPack)
+	}
 	switch {
 	case uncertain(err): // a success that is not Streamline's proves nothing either
 		return errUnconfirmed
 	case failed(err, 404, ""):
 		return errors.New("the title is no longer available; nothing was started")
-	case e != nil && strings.HasSuffix(e.body, "is already in the download client"):
+	case strings.HasSuffix(reason, "is already in the download client"):
 		return errors.New("release already exists in the download client")
-	case e != nil && strings.HasPrefix(e.body, "this search result has expired"):
+	case strings.HasPrefix(reason, "this search result has expired"):
 		return errors.New("the release link has expired; search again")
-	case e != nil && strings.HasPrefix(e.body, "not enough space on the download disk"):
+	case strings.HasPrefix(reason, "not enough space on the download disk"):
 		return errors.New("not enough space on the download disk; nothing was started")
-	case e != nil && (strings.HasPrefix(e.body, "release contains no wanted episode file") || strings.HasPrefix(e.body, "release contains no wanted file")): // 4.2.0, 4.3.0
+	case strings.HasPrefix(reason, "release contains no wanted episode file") || strings.HasPrefix(reason, "release contains no wanted file"): // 4.2.0, 4.3.0
 		return errors.New("the release holds no wanted episode; nothing was started")
 	case e != nil && e.code == "grab_rejected":
 		return errors.New("Streamline rejected this release; nothing was started, choose another")
