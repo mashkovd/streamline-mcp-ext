@@ -30,7 +30,8 @@ extension, see the [guide](wiki/MCP.md).
 ## What counts as an answer
 
 - Streamline answers a request that it does not know with 200 and the page of its web interface, for any method. That page,
-  recognised by its title and root element, is `errNoRoute`: nothing was done, a newer version is needed. Any other HTML is unreadable.
+  recognised by its title and root element, is `errNoRoute`, and where something is read it says that a newer version is needed. Any other HTML is unreadable.
+  In answer to a change that page is unreadable as well: every supported version knows all changes that are made here, so it can only come from something in between, and that may have let the request through.
 - A status of success alone proves no change, since a proxy's page has one too. What 4.2.0 and 4.3.0 really answer:
 
   | Request | Answer |
@@ -46,8 +47,8 @@ extension, see the [guide](wiki/MCP.md).
   request reaches the REST handlers (`plainRefusals` in `host.go`). A redirect, a 408, a proxy's 403 or 404 is somebody else's and does not tell
   whether Streamline got the request, so the change is not known. For the same reason a 401 of that kind ends no connection.
 - A program in between can write JSON with a `message` too. For most reads that costs a wrong reason at most. For a change it would be told as
-  "nothing was changed", and for the check of a key it could end a connection, so there the words count as well (`knownRefusals`), and only for the request to which Streamline gives them: the role that it asks for, the number in the path, the
-  code of a 422. They were read off 4.2.0 and 4.3.0. Three of Streamline's own are left out: "authentication required" and
+  "nothing was changed", and for the check of a key it could end a connection, so there the words count as well (`knownRefusals`), and only for the request to which Streamline gives them: the role that it asks for, the number in the path, for a 422 the
+  code and the message, and in that the title of the release that was sent. They were read off 4.2.0 and 4.3.0. Three of Streamline's own are left out: "authentication required" and
   "operation is not authorized", which it says only of requests without a key and of ones that it has no rule for, and any gateway can say them, and "request-only role cannot add directly", since the check of
   the role comes first and answers "member role required". The four plain texts count only as plain text. New words of a
   later Streamline are told as "not known" until they are added, which is the harmless mistake again.

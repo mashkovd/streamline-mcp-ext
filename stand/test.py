@@ -44,7 +44,9 @@ SENSELESS = {'a page of a proxy': dict(body='<!doctype html><title>Sign in</titl
 UNKNOWN_WORDS = dict(code=403, body='{"message":"policy denied"}')  # a refusal in Streamline's form that it never gives
 NO_ROLE = dict(code=403, body='{"message":"editor role required"}')  # Streamline has no such role
 NO_KEY = dict(code=401, body='{"message":"authentication required"}')  # Streamline's words for a request without a key, and a gateway's for any
-FOREIGN = {"a proxy's JSON": UNKNOWN_WORDS, 'a role that does not exist': NO_ROLE, 'a demand for a key': NO_KEY, 'a redirect': dict(code=302, body=''), 'HTTP 408': dict(code=408, body=''), "a proxy's 403": dict(code=403, body='<html>no</html>', ctype='text/html'),
+OWN_PAGE = dict(code=200, body='<!doctype html><title>Streamline</title><div id="app">Gateway: login required</div>', ctype='text/html')  # with the marks of Streamline's page
+OWN_CODE = dict(code=422, body='{"code":"grab_rejected","message":"Gateway failed after successful dispatch"}')  # Streamline's code, and not its words
+FOREIGN = {"a page like Streamline's own": OWN_PAGE, "Streamline's code with other words": OWN_CODE, "a proxy's JSON": UNKNOWN_WORDS, 'a role that does not exist': NO_ROLE, 'a demand for a key': NO_KEY, 'a redirect': dict(code=302, body=''), 'HTTP 408': dict(code=408, body=''), "a proxy's 403": dict(code=403, body='<html>no</html>', ctype='text/html'),
            "a proxy's 404": dict(code=404, body='<html>no</html>', ctype='text/html')}
 results, answers, scenarios = [], [], []
 issued = SignIn.secrets  # every code and token a sign-in gave
@@ -625,7 +627,13 @@ def grab_truth(h, _):
     same = h.fakes.releases[0]
     again = offer(h, 'search_movie_releases', {'movie_id': mid}, same)[t + 'AGAIN']['id']
     a = call(h, 'start_movie_download', {'choice_id': again, 'confirm': True})
-    check('a torrent already in the client is an error', a.failed and h.fakes.adds == adds + 1, a)
+    check('a torrent already in the client is an error, in the words that Streamline has for it', a.failed and h.fakes.adds == adds + 1 and says(a, 'already exists in the download client'), a)
+    args, adds = started('SPENT'), h.fakes.adds
+    with h.store_db() as db:
+        release, = db.execute('select release from choices where id=?', (args['choice_id'],)).fetchone()
+        db.execute('update choices set release=? where id=?', (json.dumps({**json.loads(release), 'download_url': 'slr1.x'}), args['choice_id']))
+    a = call(h, 'start_movie_download', args)
+    check('and so is a link that Streamline no longer takes', a.failed and h.fakes.adds == adds and says(a, 'release link has expired'), a)
 
 
 @scenario
@@ -1252,7 +1260,7 @@ def cancel(h, _):
         a = call(h, 'cancel_download', {'id': d['id'], 'confirm': True}, 'admin')
     check('a page after the stop: the queue proves it, cancelled', a.ok and d['id'] not in ids(h), a)
 
-    others = {name: FOREIGN[name] for name in ('a redirect', "a proxy's 404", "a proxy's JSON")}  # each costs two or three waits for a new queue
+    others = {name: FOREIGN[name] for name in ('a redirect', "a proxy's 404", "a proxy's JSON", "a page like Streamline's own")}  # each costs two or three waits for a new queue
     for name, fault in others.items():
         d = begin(h, 'OTHER' + name[-3:].upper())
         with h.proxy.fault('/pause$', **fault):
@@ -2076,14 +2084,16 @@ def replace(h, _):
             a = call(h, 'replace_download', args, 'admin')
         return a, *running(d, title)
     gone, broken = dict(code=None), dict(code=500)
-    for name, fault in (('refused', dict(code=422, body='{"code":"grab_rejected","message":"no"}')), ('answered 403', dict(code=403, body='{"message":"member role required"}'))):
+    for name, fault in (('refused', dict(code=422, body='{"code":"grab_rejected","message":"this search result has expired; search again to grab it"}')), ('answered 403', dict(code=403, body='{"message":"member role required"}'))):
         a, old, new = attempt('A' + name[:3].upper() + name[-1], ('/grab$', fault))
         check(f'start {name}: an error, the old download runs on', a.failed and old and not new and says(a, 'left as it was'), a)
     for name, fault, came in (('lost before it started', gone, False), ('lost after it started', dict(code=None, forward=True), True),
                               ('500 after it started', dict(code=500, forward=True), True),
                               ('page of a proxy', dict(code=200, **SENSELESS['a page of a proxy']), False),
                               ('redirected after it started', dict(FOREIGN['a redirect'], forward=True), True),
-                              ('refused by a proxy after it started', dict(UNKNOWN_WORDS, forward=True), True)):
+                              ('refused by a proxy after it started', dict(UNKNOWN_WORDS, forward=True), True),
+                              ("a page like Streamline's own after it started", dict(OWN_PAGE, forward=True), True),
+                              ("Streamline's code with other words after it started", dict(OWN_CODE, forward=True), True)):
         a, old, new = attempt('B' + name[0] + name.split()[1][0].upper(), ('/grab$', fault))
         check(f'start {name}: unconfirmed, the old download runs on',
               a.ok and a.data['status'] == 'unconfirmed' and a.data.get('note') and old and bool(new) == came, a)

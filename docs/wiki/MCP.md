@@ -523,8 +523,8 @@ the season may be concerned, it is `season`. When more than one of these holds, 
 
 An answer counts only if it is Streamline's own, whether it says yes or no. If something else answers in its
 place, such as a proxy with its login page, a redirect or a 403 of its own, a start, a pause or a resume is
-reported as not known and never sent again by itself: look at the queue. A refusal counts only in the words that
-Streamline is known to use, since a proxy can refuse in the same form. Cancelling finds out by the queue
+reported as not known and never sent again by itself: look at the queue. The same holds for a page that looks like Streamline's own. A refusal counts only in the words that
+Streamline is known to use for that very request, since a proxy can refuse in the same form. Cancelling finds out by the queue
 and the history, adding a title by the library. One case cannot be told: something in between lets a start, a pause or a resume through and then answers with an exact copy of
 Streamline's own refusal. Then the answer says that nothing was started or changed, although it was.
 

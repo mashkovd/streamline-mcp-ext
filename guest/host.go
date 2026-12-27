@@ -78,7 +78,8 @@ var plainRefusals = map[string]int{
 }
 
 // knownRefusals are what Streamline 4.2.0 and 4.3.0 answer to each change made here when they refuse it: the
-// words of a status, where # is the number in the path, or the code of a 422. A program in between can refuse in
+// words of a status, where # is the number in the path and @ the title of the release that was sent; a 422 must have
+// the code as well. A program in between can refuse in
 // the same form, JSON with a message, after it let the request through. So any other words, and words that belong to
 // another request, do not prove that nothing was changed. Some of Streamline's own are left out, because it cannot say
 // them here and anybody else can: "authentication required" is for requests without a key, "operation is not authorized"
@@ -88,20 +89,30 @@ var knownRefusals = []struct {
 	words   map[int]string
 	code    string
 }{
-	{regexp.MustCompile(`^POST /movies$`), map[int]string{403: `member role required`, 409: `movie already exists: tmdb_id \d+`}, "no_quality_profile"},
-	{regexp.MustCompile(`^POST /series$`), map[int]string{403: `member role required`, 409: `create tv show: ent: constraint failed: .+`}, "no_quality_profile"},
+	{regexp.MustCompile(`^POST /movies$`), map[int]string{403: `member role required`, 409: `movie already exists: tmdb_id \d+`, 422: `no quality profile configured`}, "no_quality_profile"},
+	{regexp.MustCompile(`^POST /series$`), map[int]string{403: `member role required`, 409: `create tv show: ent: constraint failed: .+`, 422: `no quality profile configured`}, "no_quality_profile"},
 	{regexp.MustCompile(`^PATCH /movies/(\d+)$`), map[int]string{403: `member role required`, 404: `movie # not found`}, ""},
 	{regexp.MustCompile(`^PATCH /series/(\d+)$`), map[int]string{403: `member role required`, 404: `tv show # not found`}, ""},
-	{regexp.MustCompile(`^POST /movies/(\d+)/grab$`), map[int]string{403: `member role required`, 404: `movie # not found`}, "grab_rejected"},
-	{regexp.MustCompile(`^POST /series/(\d+)/(?:seasons|episodes)/\d+/grab$`), map[int]string{403: `member role required`, 404: `tv show # not found`}, "grab_rejected"},
+	{regexp.MustCompile(`^POST /movies/(\d+)/grab$`), map[int]string{403: `member role required`, 404: `movie # not found`, 422: grabWords}, "grab_rejected"},
+	{regexp.MustCompile(`^POST /series/(\d+)/(?:seasons|episodes)/\d+/grab$`), map[int]string{403: `member role required`, 404: `tv show # not found`, 422: grabWords + `|release contains no wanted (?:episode )?file: @`}, "grab_rejected"},
 	{regexp.MustCompile(`^POST /activity/queue/\d+/(?:pause|resume)$`), map[int]string{403: `admin role required`, 404: `ent: download_record not found`, 409: heldWords}, ""},
 	{regexp.MustCompile(`^DELETE /activity/queue/\d+$`), map[int]string{403: `admin role required`, 404: `(?:delete download record: )?ent: download_record not found`, 409: heldWords}, ""},
 }
 
 const heldWords = `download is held; resolve it via POST /downloads/\{id\}/resolve`
 
-// known says that Streamline gives this refusal to this request.
-func (e *hostError) known(method, path string) bool {
+// grabWords are all reasons that Streamline has for grab_rejected at the start of a film, and but one of those for an
+// episode. Each comes before it has given the torrent to a download client.
+const grabWords = `@ is already in the download client` +
+	`|this search result has expired; search again to grab it` +
+	`|(?:fetch torrent: )?download URL does not belong to a configured indexer(?:: unparseable URL|: unsupported scheme ".*")?` +
+	`|fetch torrent: request to \S+ failed: transport error` +
+	`|not enough space on the download disk: needs \S+ GB, \S+ GB free with \S+ GB still downloading and \S+ GB kept in reserve: @` +
+	`|add torrent: download client holds its maximum number of torrents` +
+	`|add torrent: torrent name cannot be used in the download path: ".*" (?:is already the name of another torrent or of other files there|is not a plain folder name)`
+
+// known says that Streamline gives this refusal to this request, which was sent with this body.
+func (e *hostError) known(method, path string, sent any) bool {
 	if e.plain {
 		return plainRefusals[e.body] == e.status
 	}
@@ -110,12 +121,16 @@ func (e *hostError) known(method, path string) bool {
 		if at == nil {
 			continue
 		}
-		if e.status == 422 {
-			return k.code != "" && e.code == k.code
+		if e.status == 422 && (k.code == "" || e.code != k.code) {
+			return false
 		}
 		words := k.words[e.status]
 		if len(at) > 1 {
 			words = strings.ReplaceAll(words, "#", at[1])
+		}
+		var r release
+		if raw, ok := sent.(json.RawMessage); ok && json.Unmarshal(raw, &r) == nil {
+			words = strings.ReplaceAll(words, "@", regexp.QuoteMeta(r.Title))
 		}
 		return words != "" && regexp.MustCompile(`^(?:`+words+`)$`).MatchString(e.body)
 	}
@@ -124,14 +139,20 @@ func (e *hostError) known(method, path string) bool {
 
 // change is call for a request that changes something in Streamline.
 func (h *host) change(method, path string, in, out any) error {
-	return known(method, path, h.call(method, path, in, out))
+	err := h.call(method, path, in, out)
+	if noRoute(err) {
+		// The page of the web interface, for a request that every supported version knows. Something in between can
+		// have sent it, or one like it, after it let the request through.
+		return errUnreadable
+	}
+	return known(method, path, in, err)
 }
 
 // known lets a refusal count only in words that are known. With any others it is not known
 // what became of the request, or what Streamline would have said.
-func known(method, path string, err error) error {
+func known(method, path string, sent any, err error) error {
 	var e *hostError
-	if errors.As(err, &e) && !e.unreadable && e.status >= 400 && e.status < 500 && !e.known(method, path) {
+	if errors.As(err, &e) && !e.unreadable && e.status >= 400 && e.status < 500 && !e.known(method, path, sent) {
 		return &hostError{status: e.status, unreadable: true, strange: true}
 	}
 	return err
@@ -210,7 +231,8 @@ func dated(headers map[string][]string) (first time.Time) {
 }
 
 // errNoRoute is the answer to a request that Streamline does not know. It has no 404
-// for it: with any method it sends 200 and the page of its web interface.
+// for it: with any method it sends 200 and the page of its web interface. That helps where something is only read; of a
+// change it is no proof that nothing was done, see change.
 var errNoRoute = &hostError{status: 200, missing: true}
 
 func noRoute(err error) bool {
@@ -230,7 +252,7 @@ func (h *host) whoami() error {
 	var me struct {
 		ID uint32 `json:"id"`
 	}
-	err := known("GET", "/auth/me", h.call("GET", "/auth/me", nil, &me)) // a dead key ends a connection
+	err := known("GET", "/auth/me", nil, h.call("GET", "/auth/me", nil, &me)) // a dead key ends a connection
 	if err == nil && me.ID == 0 {
 		err = errUnreadable
 	}

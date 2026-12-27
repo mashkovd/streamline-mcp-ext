@@ -267,7 +267,6 @@ The [guide](docs/wiki/MCP.md#limits) has the rest.
 
 ### Known issues
 
-- **"Nothing was started" or "nothing was changed" can be wrong behind a proxy** that lets a change through and then answers with a page that looks like Streamline's own, or with Streamline's refusal code `grab_rejected`. Look at the queue before you try again.
 - A replacement beside a download that was imported before gives the general note about shared files, not the one about the imported download.
 - Pause and Remove are shown to somebody who is not an administrator until the first try. Streamline refuses it and nothing is changed.
 

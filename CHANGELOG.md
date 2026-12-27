@@ -15,6 +15,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The card of a film can no longer take a later download of the same release for its own. A download that was created after Streamline answered the
   start is not the one that was started, so no `download_id` is given and the card offers no Pause, Resume and Remove. The same check keeps the old download
   in a replacement. ([#2](https://github.com/mashkovd/streamline-mcp-ext/issues/2))
+- "Nothing was started", "nothing was changed" and "the download was not cancelled" are said only after a refusal in the words that Streamline has for that request. Its code `grab_rejected`
+  alone no longer counts, and neither does its code for a missing quality profile, nor a page that looks like that of Streamline. After these the outcome is told as not known, or the queue, the history or the library decide.
+  ([#3](https://github.com/mashkovd/streamline-mcp-ext/issues/3))
 
 ## [0.5.0] - 2026-12-27
 
