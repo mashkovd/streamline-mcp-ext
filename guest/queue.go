@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -525,37 +526,76 @@ var (
 	nextEpisode = regexp.MustCompile(`(?i)([-–]?)[ ._]?(?:S(\d{1,3})E|(\d{1,2})x|[Ex])?(\d{1,4})`)
 )
 
+// place is an episode of a series. 0 and last stand for the first and the last one there is.
 type place struct{ season, episode int }
 
-// episodes are those that the download of an episode is known to hold: the one that it is filed under, and those
-// that its release names.
-func (r record) episodes() map[place]bool {
-	filed := place{int(r.Episode.Season), int(r.Episode.Episode)}
-	all := map[place]bool{filed: true}
+const last = 1 << 20
+
+func (p place) compare(o place) int {
+	return cmp.Or(cmp.Compare(p.season, o.season), cmp.Compare(p.episode, o.episode))
+}
+
+// span is all episodes from one to another, also over several seasons: from S01E12 to S02E02 is the end of season 1 and
+// the beginning of season 2, however many episodes season 1 has.
+type span struct{ from, to place }
+
+func (s span) meets(o span) bool { return s.from.compare(o.to) <= 0 && o.from.compare(s.to) <= 0 }
+
+// spans are the episodes that the download of an episode, a season or a series is known to hold: what it is filed
+// under, and what its release names.
+func (r record) spans() []span {
+	e := r.Episode
+	filed := span{place{int(e.Season), int(e.Episode)}, place{int(e.Season), int(e.Episode)}}
+	switch e.Scope {
+	case "episode":
+	case "season":
+		filed.from.episode, filed.to.episode = 0, last
+	default: // the whole series, or not told
+		return []span{{place{0, 0}, place{last, last}}}
+	}
+	all := []span{filed}
 	number := func(s string) int { n, _ := strconv.Atoi(s); return n }
 	for _, m := range episodeList.FindAllStringSubmatch(r.Title, -1) {
 		at := place{number(m[1] + m[2]), number(m[3])}
-		named := []place{at}
+		named := []span{{at, at}}
 		for _, m := range nextEpisode.FindAllStringSubmatch(m[4], -1) {
 			next := place{at.season, number(m[4])}
 			if season := m[2] + m[3]; season != "" {
 				next.season = number(season)
 			}
-			for i := at.episode + 1; m[1] != "" && next.season == at.season && i < next.episode; i++ {
-				named = append(named, place{at.season, i})
+			if m[1] != "" && at.compare(next) < 0 {
+				named = append(named, span{at, next})
+			} else {
+				named = append(named, span{next, next})
 			}
 			at = next
-			named = append(named, at)
 		}
 		// 2x07 is an episode only if this download is filed under it: 5.1x264 and 16x9 look the same.
-		if m[1] == "" && !slices.Contains(named, filed) {
+		if m[1] == "" && !slices.ContainsFunc(named, filed.meets) {
 			continue
 		}
-		for _, at := range named {
-			all[at] = true
-		}
+		all = append(all, named...)
 	}
 	return all
+}
+
+// meets says that two downloads of a series are known to have an episode in common.
+func (r record) meets(o record) bool {
+	others := o.spans()
+	return slices.ContainsFunc(r.spans(), func(s span) bool { return slices.ContainsFunc(others, s.meets) })
+}
+
+// sameSeason says that two downloads of a series have episodes of one season, as far as that is known.
+func (r record) sameSeason(o record) bool {
+	seasons := func(r record) []span {
+		all := r.spans()
+		for i := range all {
+			all[i].from.episode, all[i].to.episode = 0, last
+		}
+		return all
+	}
+	others := seasons(o)
+	return slices.ContainsFunc(seasons(r), func(s span) bool { return slices.ContainsFunc(others, s.meets) })
 }
 
 // sibling says that another download is of the same series.
@@ -578,19 +618,6 @@ func (r record) rivals(o record) bool {
 		return false
 	case r.Movie != nil && r.Movie.ID != 0:
 		return o.Movie != nil && o.Movie.ID == r.Movie.ID
-	case r.Episode == nil || o.Episode == nil || r.Episode.Series == 0 || r.Episode.Series != o.Episode.Series:
-		return false
 	}
-	a, b := r.Episode, o.Episode
-	whole := func(scope string) bool { return scope != "episode" && scope != "season" } // or not told
-	if whole(a.Scope) || whole(b.Scope) || a.Season == b.Season && (a.Scope == "season" || b.Scope == "season") {
-		return true
-	}
-	others := o.episodes()
-	for at := range r.episodes() {
-		if others[at] {
-			return true
-		}
-	}
-	return false
+	return r.sibling(o) && r.meets(o)
 }

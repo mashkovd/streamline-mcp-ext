@@ -250,7 +250,8 @@ func (h *host) cancel(r *record, q queue, kinds clientKinds, fresh uint32, other
 	s := &stopping{host: h, r: r}
 	if builtin {
 		// The queue is only of use here for the others.
-		old := s.now().Sub(q.RefreshedAt) > oldQueue || slices.ContainsFunc(q.Items, func(o record) bool { return r.rivals(o) && !kinds.builtin(o) })
+		// One of another episode that is only warned of may be one that was cancelled a moment ago.
+		old := s.now().Sub(q.RefreshedAt) > oldQueue || gone.season != "" || slices.ContainsFunc(q.Items, func(o record) bool { return r.rivals(o) && !kinds.builtin(o) })
 		q, err = s.inEngine(q, old)
 	} else {
 		q, err = s.inClient(q)
@@ -733,7 +734,7 @@ func (v *rivalry) seeds(old *record, own torrents, kinds clientKinds) bool {
 func (v *rivalry) season(old *record, q queue, own torrents) string {
 	var ids []uint32
 	see := func(o record) {
-		if old.sibling(o) && !old.touches(o, own) && o.Episode.Season == old.Episode.Season && beside(*old, o, own) != apart {
+		if old.sibling(o) && !old.touches(o, own) && old.sameSeason(o) && beside(*old, o, own) != apart {
 			ids = append(ids, o.ID)
 		}
 	}
@@ -741,7 +742,7 @@ func (v *rivalry) season(old *record, q queue, own torrents) string {
 		see(o)
 	}
 	for _, o := range v.past {
-		if q.find(o.ID) == nil && !o.imported() && !o.fileless() && !v.madeUp(o) {
+		if old.sibling(o) && q.find(o.ID) == nil && !o.imported() && !o.fileless() && !v.madeUp(o) {
 			see(o)
 		}
 	}
@@ -754,14 +755,24 @@ func (v *rivalry) season(old *record, q queue, own torrents) string {
 	return fmt.Sprintf("%d downloads of other episodes of this season", len(ids))
 }
 
-// madeUp says that a later download has brought the episode of one that failed into the library.
+// madeUp says that later downloads have brought all episodes of one that failed into the library.
 func (v *rivalry) madeUp(failed record) bool {
+	var since []span
 	for _, o := range v.past {
-		if o.imported() && failed.UpdatedAt != nil && o.Imported.After(*failed.UpdatedAt) && failed.rivals(o) {
-			return true
+		if o.imported() && failed.UpdatedAt != nil && o.Imported.After(*failed.UpdatedAt) && failed.sibling(o) {
+			since = append(since, o.spans()...)
 		}
 	}
-	return false
+	for _, s := range failed.spans() {
+		for need := s.from; need.compare(s.to) <= 0; {
+			i := slices.IndexFunc(since, span{need, need}.meets)
+			if i < 0 {
+				return false
+			}
+			need = place{since[i].to.season, since[i].to.episode + 1}
+		}
+	}
+	return true
 }
 
 // imported says that the library has the files of a download as its own: Streamline links, copies or moves them.

@@ -237,11 +237,16 @@ queue and then in the download history, since the files of one that has left the
 
 ### Requirement: Other episodes that are known to share files
 A download of a release whose name has several episodes, such as S02E07E08, S02E07-E08 or S02E07-08, SHALL count as another
-download of the title for each of them. So SHALL one of any other episode of the series that is known to have the same torrent,
+download of the title for each of them. A range over the end of a season, such as S01E12-S02E02, SHALL count for all episodes from the first to the
+last, and a season pack for all of its season. So SHALL one of any other episode of the series that is known to have the same torrent,
 or the same name on disk in the built-in client.
 
 #### Scenario: A release of two episodes
 - **WHEN** an episode is cancelled, and a release that names it beside another one is filed under the other one and has finished
+- **THEN** nothing is stopped, started or removed, and the answer begins with `NOT_CANCELLABLE`
+
+#### Scenario: From one season into the next
+- **WHEN** a release named S01E12-S02E02 is cancelled, and a pack of season 2 or the release of S02E01 has finished and is still in the queue
 - **THEN** nothing is stopped, started or removed, and the answer begins with `NOT_CANCELLABLE`
 
 #### Scenario: A number behind a dash that is no episode
@@ -312,7 +317,7 @@ one in the queue `same` or `unknown`, for one that was imported before `imported
 - **THEN** the download is cancelled, and the note says that the other one loses its files as well
 
 ### Requirement: Other episodes that may share files
-Beside a download of another episode of the season of which nothing is known to be shared, the server SHALL NOT refuse. It SHALL
+Beside a download of another episode of a season that both have, of which nothing is known to be shared, the server SHALL NOT refuse. It SHALL
 say in the `note` that it may have lost files, with its ID or, of several, their number, and give `season` in `shared_files`, or in `also_shared` when
 `shared_files` has another value.
 
@@ -325,7 +330,7 @@ say in the `note` that it may have lost files, with its ID or, of several, their
 - **THEN** the note says that its files may go as well
 
 #### Scenario: Where it would tell nothing
-- **WHEN** the other episode was imported, its download failed and left no files or was made up for by a later import, or the names are known to differ
+- **WHEN** the other episode was imported, its download failed and left no files or all of its episodes were imported since, or the names are known to differ
 - **THEN** nothing is said of it
 
 ### Requirement: Other releases for a running download

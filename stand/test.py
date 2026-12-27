@@ -1160,10 +1160,19 @@ def set_status(h, id, status):
         db.execute('update download_records set status=? where id=?', (status, id))
 
 
+def empty(h):
+    """Takes everything out of the queue. Streamline's own import can have put a finished one on hold by now, and gives that up only after a decision."""
+    for q in fresh_queue(h):
+        code, answer = h.rest('DELETE', f"/activity/queue/{q['id']}")
+        if code == 409:
+            set_status(h, q['id'], 'downloading')
+            code, answer = h.rest('DELETE', f"/activity/queue/{q['id']}")
+        assert code == 204, (code, answer, q)
+
+
 def alone(h):
     """Takes away what other scenarios have left: another download of the title, also one in the history, can forbid a removal."""
-    for q in fresh_queue(h):
-        assert h.rest('DELETE', f"/activity/queue/{q['id']}")[0] == 204
+    empty(h)
     while past := h.rest('GET', '/activity/history?limit=200')[1]['items']:
         for x in past:
             assert h.rest('DELETE', f"/activity/history/{x['id']}")[0] == 204
@@ -1519,8 +1528,7 @@ def neighbour(h, _):
 
     def clear():
         h.fakes.hidden.clear()
-        for q in fresh_queue(h):
-            assert h.rest('DELETE', f"/activity/queue/{q['id']}")[0] == 204
+        empty(h)
 
     def both(name):
         """Two downloads of one title that write to one file, and a release that could replace the first."""
@@ -1763,8 +1771,28 @@ def other_episodes(h, hosts):
     check('and once it shows a speed: cancelled', a.ok and a.data['shared_files'] == 'unknown' and deleted(old), a)
     alone(h)
 
+    # A release can go on into the next season, and a pack of that one has the same episodes.
+    def crossing(season, episode, title, files):
+        release = h.fakes.release('Breaking.Bad.Both', 10**9, [(f'Breaking.Bad.S{s:02}E{e:02}.1080p.mkv', 10**8) for s, e in files])
+        release['title'] = r = f'Breaking Bad {title} 1080p BluRay x264-STAND'
+        pick = offer(h, 'search_series_releases', {**where, 'season': season, **({'episode': episode} if episode else {})}, release)[r]['id']
+        a = call(h, 'start_series_download', {'choice_id': pick, 'confirm': True})
+        assert a.ok and a.data.get('download_id'), a
+        return next(q for q in fresh_queue(h) if q['id'] == a.data['download_id'])
+    old, whole = crossing(1, 12, 'S01E12-S02E02', [(1, 12), (2, 1), (2, 2)]), crossing(2, None, 'S02', [(2, e) for e in range(1, 14)])
+    assert [d['episode']['scope'] for d in (old, whole)] == ['episode', 'season'], (old, whole)
+    assert len({f['name'] for f in h.fakes.torrents[old['torrent_hash']]['files']} & {f['name'] for f in h.fakes.torrents[whole['torrent_hash']]['files']}) == 2
+    finish(h.fakes.torrents[whole['torrent_hash']])
+    fresh_queue(h)
+    a = cancelled(old)
+    check('a release from one season into the next, beside the finished pack of that one: not cancelled', a.failed and says(a, '^NOT_CANCELLABLE: another download of this title has finished') and not deleted(old), a)
+    alone(h)
+
     # The built-in client tells the names on disk, also those of another season.
     h = hosts['builtin']
+    two = [begin_episode(h, n, f'S02E{n:02}') for n in (5, 6)]
+    a, b = [cancelled(d, h) for d in two]
+    check('two episodes cancelled one right after the other: nothing is said of the first, which is gone', a.ok and b.ok and 'shared_files' not in b.data and b.data['client_removal'] == 'confirmed', (a, b))
     old, other = [begin_episode(h, n, f'S02E{n:02}') for n in (7, 8)]
     a = cancelled(begin_episode(h, 9, 'S02E09'), h)
     check('the built-in client has other names for the other episodes: cancelled, and nothing is said', a.ok and 'shared_files' not in a.data, a)
