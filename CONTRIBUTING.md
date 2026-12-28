@@ -21,7 +21,7 @@ git clone https://github.com/DataHearth/streamline ../streamline
 sh stand/releases.sh ../streamline v4.2.0 v4.3.0 main
 ```
 
-CI runs the same, and the cards in Chromium.
+CI runs the same, and the cards in Chromium, on the oldest and the newest release. It leaves these long tests out when only texts change; [tools/only-texts.sh](tools/only-texts.sh) says what counts as text. The examples in the guide do not: the stand starts Streamline with them. The newest source is tested once a week, or when the workflow is started by hand. A release runs all but the newest source.
 
 **Requirements:** Go (it fetches the version in [`guest/go.mod`](guest/go.mod) by itself) and node for the tests of the cards. The stand also needs Python 3 and a checkout of Streamline.
 
@@ -59,7 +59,7 @@ node stand/pictures.mjs docs/pictures        # the pictures of the README, light
 ├── docs/wiki/      user guide
 ├── docs/design.md  why it is built so
 ├── openspec/       what it does: one spec for each capability, and proposals
-├── tools/          release notes, reproducible build, repository name
+├── tools/          release notes, reproducible build, repository name, what CI may leave out
 └── REPOSITORY      where this repository lives, see tools/set-repository.sh
 ```
 

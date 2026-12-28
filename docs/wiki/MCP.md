@@ -355,7 +355,7 @@ When a start is refused for the size, the answer and the card name the limit in 
 
 ## Versions of Streamline
 
-The oldest supported release is **4.2.0**, the newest one tested is **4.3.0**. The same `mcp.wasm` serves both; CI tests the oldest and the newest release with every change, with the cards in Chromium and the TypeScript SDK, and the
+The oldest supported release is **4.2.0**, the newest one tested is **4.3.0**. The same `mcp.wasm` serves both; CI tests the oldest and the newest release with every change of the code, with the cards in Chromium and the TypeScript SDK, and once a week the
 newest source without these two. The extension finds out by itself what the server can tell:
 
 | | Streamline 4.2.0 | Streamline 4.3.0 |
