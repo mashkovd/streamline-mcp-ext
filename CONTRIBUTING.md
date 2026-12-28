@@ -15,12 +15,53 @@ Bug reports and small, focused pull requests are the most useful things you can 
 ```sh
 git clone https://github.com/mashkovd/streamline-mcp-ext.git
 cd streamline-mcp-ext
-./build.sh
+./build.sh                                   # mcp.wasm; prints its absolute path
 (cd guest && gofmt -l . && go vet . && GOOS=wasip1 GOARCH=wasm go vet . && go test ./...)
+git clone https://github.com/DataHearth/streamline ../streamline
 sh stand/releases.sh ../streamline v4.2.0 v4.3.0 main
 ```
 
-[Development](README.md#development) explains what each needs. CI runs the same, and the cards in Chromium.
+CI runs the same, and the cards in Chromium.
+
+**Requirements:** Go (it fetches the version in [`guest/go.mod`](guest/go.mod) by itself) and node for the tests of the cards. The stand also needs Python 3 and a checkout of Streamline.
+
+`stand/releases.sh` builds each named Streamline and tests `mcp.wasm` in it, with fake titles, a fake indexer, torrent client and Jellyfin, all on loopback. A full run takes about 25 minutes for each version; `STAND_ONLY="cancel neighbour"` runs only the scenarios that it names. Run it against the oldest supported release, the newest one **and** the newest source: a field that only the source has passes every test there and fails for everybody else.
+
+The cards in Chromium, and the official TypeScript SDK. This needs a server with Streamline's web interface in it, so build that in the checkout first (`task build:js build:css` there):
+
+```sh
+(cd stand && npm ci && npx playwright-core install chromium)
+python3 -I stand/build-server.py ../streamline /tmp/stand-server v4.2.0
+export STAND_SERVER=/tmp/stand-server STAND_WASM=$PWD/mcp.wasm
+export CHROMIUM=$(cd stand && node -p "require('playwright-core').chromium.executablePath()")
+node stand/browser.mjs
+node stand/client.mjs 404
+node stand/pictures.mjs docs/pictures        # the pictures of the README, light and dark
+```
+
+**SDK.** `github.com/datahearth/streamline/extensions/sdk` has no tagged release, so `go.mod` pins it to a commit.
+
+## Layout
+
+```text
+.
+├── build.sh        builds mcp.wasm, the same bytes everywhere
+├── guest/          the extension
+│   ├── main.go     manifest and the only code that needs WebAssembly
+│   ├── mcp.go      protocol, credentials
+│   ├── oauth.go    sign-in
+│   ├── writes.go   switches, settings
+│   ├── tools.json  the tools as clients see them
+│   ├── *.html, card_*   the cards
+│   ├── cancel.go   the proof before a download is removed
+│   └── *.go        movies, series, releases, queue, playback
+├── stand/          end-to-end tests in a real Streamline
+├── docs/wiki/      user guide
+├── docs/design.md  why it is built so
+├── openspec/       what it does: one spec for each capability, and proposals
+├── tools/          release notes, reproducible build, repository name
+└── REPOSITORY      where this repository lives, see tools/set-repository.sh
+```
 
 ## Changing what it does
 
@@ -60,6 +101,17 @@ used. Large diffs that their sender cannot explain, and reports without a reprod
 
 [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): message`, the scope is optional.
 One topic a pull request.
+
+## Releasing
+
+Tags have a `v` prefix (`vX.Y.Z`), like those of Streamline and its other extensions. Versions follow [Semantic Versioning](https://semver.org).
+
+1. In a pull request, set `version` in [`guest/mcp.go`](guest/mcp.go) and make the heading in [CHANGELOG.md](CHANGELOG.md) `## [X.Y.Z] - YYYY-MM-DD`. A section that still says `Unreleased` is not released.
+2. After the merge, tag that commit `vX.Y.Z` and push the tag.
+
+The [release workflow](.github/workflows/release.yaml) then runs all of CI, checks that the tag, `version`, the changelog and `REPOSITORY` agree, builds `mcp.wasm` twice in different folders and compares the two, writes `mcp.wasm.sha256`, puts both files and `THIRD_PARTY_NOTICES` into a draft release with a ready-to-paste entry in the notes, downloads them again and compares them, and only then publishes. A tag whose commit is not on `main` is refused.
+
+To check a release yourself, run `./build.sh` at its tag and compare the SHA-256.
 
 ## License
 
