@@ -19,6 +19,8 @@ In short, for a normal installation:
 5. Leave changes off, or [switch them on](#switch-writing-on) for the server and
    for each person who may make them.
 
+If something does not work, see [Troubleshooting](#troubleshooting). A new version: [Upgrading](#upgrading).
+
 **It needs Streamline 4.2.0 or newer** (tested with 4.2.0 and 4.3.0), see [Versions of Streamline](#versions-of-streamline). Title searches go
 through Streamline to TMDB (films) and TVDB (series), so Streamline needs its own keys for them:
 `metadata.tmdb_api_key` and `metadata.tvdb_api_key`, see
@@ -40,7 +42,7 @@ extensions:
 ```
 
 - `source` is a path here. For a release write its address and add the `sha256`, both from the notes of the
-  release, as the [README](../../README.md#quick-start) shows.
+  release, as the [README](../../README.md#quick-start) shows. In a container, mount the file and write its path inside the container.
 - `settings.api` is the `host:port` of Streamline's own API, without a scheme or
   a path. The same value must be in `hosts`, or the calls are refused.
 - `settings.writes` is `true` or `false`, and `false` when left out. See below.
@@ -313,6 +315,9 @@ stores choices in the extension's database, may push out older ones, and costs
 every indexer a request. Streamline refuses them to a read-only key too. Without
 writing nothing could be done with their result.
 
+An exact title that you ask for is added to the library without a further question, unmonitored; adding downloads
+nothing. A download starts only after a release was picked.
+
 ## Size limit
 
 `max_release_gb` in the settings of the extension is the size of the largest release that may be
@@ -346,6 +351,7 @@ A release whose size the indexer does not tell is never offered, whatever the li
 A search says how many releases it left out for their size, in `left_out_by_size`: `limit_gb` is the limit in
 force, `larger` and `unknown_size` are the numbers, `note` says who can change the limit. Releases that the
 quality profile refuses anyway are not counted. `download_alternatives` also gives the reasons, for the first 30 that it left out. The cards show the same under the list.
+When a start is refused for the size, the answer and the card name the limit in force and this setting.
 
 ## Versions of Streamline
 
@@ -608,6 +614,24 @@ What Streamline's API leaves open:
 - A replacement counts as picked by hand: Streamline does not replace it by itself
   when it stalls.
 
+## Security model
+
+- **No rights of its own.** Every call to Streamline carries the caller's API key, and Streamline decides. A request without a valid key gets `401`, also for the list of tools, also when loopback is a trusted network.
+- **Keys are not kept.** A key that a client sends is never stored, logged or returned. A key pasted while signing in is stored encrypted under a key made from the current token, which only the client has. Codes, tokens and one-time links are stored as SHA-256 only.
+- **Sign-in** requires PKCE (S256) and sends codes only to the published callback addresses of ChatGPT and Claude, to programs on the person's own computer, and to addresses that you add as `oauth_callbacks`. Access tokens last 15 minutes. Refresh tokens work once; a late second use ends the connection.
+- **Ending a connection** takes effect at once: Disconnect on `/extensions/mcp/account/`, or delete the API key in Streamline.
+- **[Two switches](#switch-writing-on) for changes**, and neither can be flipped with an API key.
+- **Sandboxed.** The module has no folder and no database view, and reaches only the servers under `hosts`.
+- **Cards** load nothing but film posters from `image.tmdb.org`, and hold no rule of their own: the server checks every press again.
+
+What it cannot protect you from:
+
+- **The chat sees what the tools answer**: titles, your queue, release names. That data goes to the company that runs the chat.
+- **A model can misread you or be misled** by text such as a release name. The switches and the choice of a release limit what comes of it; `confirm: true` is set by the model and is no proof that a person agreed.
+- With `auth.mode: trusted-network` and `trusted_role: admin`, every program on that network can set the user's switch. Then leave `writes` off.
+
+To report a vulnerability, see [SECURITY.md](../../SECURITY.md). Do not open a public issue for it.
+
 ## What it stores
 
 A release search stores each offered release for ten minutes in the extension's
@@ -630,9 +654,46 @@ the API key away. The running extension does see it with every request. The
 server's log shows the addresses of one-time links; they work once and for ten
 minutes. Expired rows are deleted.
 
+## Operations
+
+**State.** Everything is in the extension's own SQLite database, `<data_dir>/extensions/mcp/data.db`: who may make changes, connections, release choices of the last ten minutes, and the poster addresses of the last 500 films found. See [What it stores](#what-it-stores).
+
+**Backups.** Without `data.db`, users connect again and an administrator sets their switches again. Nothing in the library is lost.
+
+**Disabling.** `enabled: false`, or Settings → Extensions. `/extensions/mcp` then answers `404`, also to connected chats. Connections go on when you enable it again, as long as their tokens have not run out.
+
+**Logs.** Failures are in Streamline's log as `MCP tool failed`, with the tool and a short reason, without keys and without Streamline's raw error text.
+
+## Upgrading
+
+1. Read the release notes and [CHANGELOG.md](../../CHANGELOG.md).
+2. Replace `source` and `sha256` in the configuration file and restart Streamline.
+3. Approve again if Streamline asks for it.
+4. Let each chat read the tools again, or disconnect and connect: chats keep the old texts and cards.
+
+Set a new setting only after the new version is in place: the extension does not start with a setting that it does not know.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| The extension is `failed` | Settings → Extensions shows the reason. Often `api` is missing in `hosts`, a setting is misspelled, or a file in `secret_files` is empty |
+| `/extensions/mcp` answers `404` | The extension must be approved and `running` |
+| `/extensions/mcp` answers a redirect or Streamline's login page instead of JSON | The extension is still `starting`, for example right after a restart of Streamline or its approval. Wait until **Settings → Extensions** shows `running`, then connect |
+| Opening the address in a browser shows an error | That is right: it takes `POST` requests of MCP clients only |
+| `401` with an API key | The key has expired or was deleted, or two different keys were sent |
+| `502` and "it could not be checked whose API key this is" | `api` must be the port on which Streamline itself listens, not the one that a proxy or a container publishes, and nothing else may answer there, such as a login page |
+| The queue works, but a title search fails (`movie search failed, check TMDB configuration` or `series search failed`) | Streamline's own TMDB or TVDB key is missing or wrong: Settings → Metadata, then restart. Streamline's log has the reason |
+| `WRITES_OFF`, or tools are missing | [Both switches](#switch-writing-on), and whether the connection was allowed to read only. Then reconnect |
+| ChatGPT or Claude cannot start signing in | `public_url` is exactly the address in the browser, without a path. The proxy answers `404` under `/.well-known/`. `chatgpt.com:443` or `claude.ai:443` is in `hosts` |
+| Signing in works, then Claude says "Server not responding" | A free `trycloudflare.com` quick tunnel: in December 2026 these answered `403` to Claude's program (user agent `Claude-User`). Use another tunnel or a domain of your own. Look for other rules that block bots, too: `Claude-User` must get through |
+| One HTTP `400` at the start of each session | Normal: the client tries a newer protocol version first and then goes on |
+| HTTP `500` without a text | Streamline stops an extension after 30 seconds, often because of slow indexers. After a start, look at the queue before you try again |
+| The chat shows old cards or tools | Reconnect: chats keep them |
+
 ## What may surprise
 
-1. Series are identified by `tvdb_id` only.
+1. Films need a TMDB ID and series a TVDB ID. Series are identified by `tvdb_id` only.
 2. `add_movie_to_library` takes two calls to Streamline, add and then turn monitoring off, so
    the movie is monitored for a moment. If the second is not confirmed, the
    movie itself is read, and the answer is an error saying that it was added and IS, or may be, monitored. If the first is refused or
@@ -703,8 +764,8 @@ A list that could not be read completely is an error, never an empty result.
 - Tried by hand with made-up releases only. Version 0.5.0, in the real ChatGPT on 27 December 2026: starting, pausing, resuming and removing a
   download in the card of a film. An earlier build, in the real ChatGPT and Claude on 26 December 2026: all cards, cancelling and replacing, adding an
   exact match at once, and showing one card instead of two. All else, with everything that is new in 0.5.1, was tested in the stand and in Chromium only. The check in Jellyfin was tested against
-  an imitation, not with a real Jellyfin. Without the proxy rule
-  the TypeScript SDK fails.
+  an imitation, not with a real Jellyfin, and cancelling against an imitation of Transmission and with Streamline's built-in client, not with a real
+  Transmission, qBittorrent or Deluge. Without the proxy rule the TypeScript SDK fails.
 - The key is pasted into the browser's own sign-in window. A browser inside an app
   may not have one: connect from an ordinary browser on a computer.
 - Changing `public_url` stops all connections. They are deleted as soon as anybody
