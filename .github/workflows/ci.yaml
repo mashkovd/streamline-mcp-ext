@@ -7,6 +7,7 @@ on:
     branches: [main]
   schedule:
     # Streamline moves on without us: look once a week whether its newest source still fits.
+    # A run by hand (workflow_dispatch) does the same.
     - cron: "17 5 * * 1"
   workflow_dispatch:
   # The release workflow runs all of this first.
@@ -20,6 +21,38 @@ env:
   OLDEST: v4.2.0
 
 jobs:
+  # Whether only texts changed: then `stand` and `cards` are left out. Only a pull request and a push to
+  # main can leave them out. A release, the weekly run and a run by hand test everything.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      only-texts: ${{ steps.compare.outputs.only-texts }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare
+        id: compare
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          case "$GITHUB_EVENT_NAME $GITHUB_REF" in
+            # What is checked out is the merge with the target branch, and its first parent is that branch.
+            "pull_request "*) base=HEAD^1 ;;
+            "push refs/heads/main") base=$BEFORE ;;
+            *) base= ;;
+          esac
+          only=false
+          # After a forced push the commit before may be gone: then everything is tested.
+          if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2> /dev/null; then
+            only=$(sh tools/only-texts.sh "$base")
+          fi
+          echo "only-texts=$only" >> "$GITHUB_OUTPUT"
+          echo "only texts changed: $only" >> "$GITHUB_STEP_SUMMARY"
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -89,7 +122,8 @@ jobs:
   # The module inside a real Streamline: the oldest supported release and the newest one, each in a
   # job of its own. One run takes about 25 minutes, besides building that Streamline.
   stand:
-    needs: build
+    needs: [changes, build]
+    if: ${{ needs.changes.outputs.only-texts != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -133,10 +167,10 @@ jobs:
           echo "$RELEASE: $tag" >> "$GITHUB_STEP_SUMMARY"
           sh stand/releases.sh streamline "$tag"
 
-  # The newest source of Streamline. It can break this job without any change here, so `ci-ok` does
-  # not wait for it, and a release does not run it. Red here means: look before Streamline's next release.
+  # The newest source of Streamline, once a week and by hand. It can break this job without any change here,
+  # so no pull request and no release runs it. Red here means: look before Streamline's next release.
   newest-source:
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -171,7 +205,8 @@ jobs:
   # The cards and the consent page in Chromium, and the official TypeScript SDK, in the oldest and
   # the newest release. This needs Streamline with its web interface, for the page on which a person signs in.
   cards:
-    needs: build
+    needs: [changes, build]
+    if: ${{ needs.changes.outputs.only-texts != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -257,19 +292,27 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # The one check that branch protection should require.
+  # The one check that branch protection should require. `stand` and `cards` must have passed, or, if only
+  # texts changed, must have been left out. Any other result of any job is an error.
   ci-ok:
     if: always()
-    needs: [test, build, stand, cards]
+    needs: [changes, test, build, stand, cards]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Every job passed
+      - name: Every job ended as it should
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          ONLY_TEXTS: ${{ needs.changes.outputs.only-texts }}
+          ALWAYS: ${{ needs.changes.result }} ${{ needs.test.result }} ${{ needs.build.result }}
+          LONG: ${{ needs.stand.result }} ${{ needs.cards.result }}
         run: |
-          echo "$RESULTS"
-          for r in $RESULTS; do
+          echo "changes, test, build: $ALWAYS; stand, cards: $LONG; only texts: $ONLY_TEXTS"
+          for r in $ALWAYS; do
             [ "$r" = success ] || { echo "::error::a job ended $r"; exit 1; }
+          done
+          long=success
+          if [ "$ONLY_TEXTS" = true ]; then long=skipped; fi
+          for r in $LONG; do
+            [ "$r" = "$long" ] || { echo "::error::a long job ended $r instead of $long"; exit 1; }
           done
