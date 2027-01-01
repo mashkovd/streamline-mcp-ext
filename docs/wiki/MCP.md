@@ -322,14 +322,8 @@ nothing. A download starts only after a release was picked.
 ## Magnet links
 
 `add_magnet` adds a magnet link that you have to Streamline's own torrent client, as "Add torrent" on the
-Torrents page does. It is off unless the settings of the extension say so:
-
-```yaml
-    settings:
-      api: "127.0.0.1:8080"
-      writes: true
-      magnet_links: true
-```
+Torrents page does. It is off unless the settings of the extension say so: put `magnet_links: true` beside
+`writes: true` in `settings`.
 
 - **The size limit does not hold for it.** A magnet link names no files and no size, so nothing is known before the
   download starts. That is why the tool has its own switch.
