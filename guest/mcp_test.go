@@ -395,7 +395,7 @@ func TestToolListMatchesHandlers(t *testing.T) {
 	if err := json.Unmarshal(toolsJSON, &tools); err != nil {
 		t.Fatal(err)
 	}
-	if len(tools) != 16 || len(toolHandlers) != 16 {
+	if len(tools) != 17 || len(toolHandlers) != 17 {
 		t.Fatalf("%d tools, %d handlers", len(tools), len(toolHandlers))
 	}
 	for _, tool := range tools {

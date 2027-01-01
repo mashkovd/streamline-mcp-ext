@@ -215,3 +215,10 @@ extension, see the [guide](wiki/MCP.md).
 - A choice is taken with one `DELETE ... RETURNING`: of two requests with one ID only one gets the row. The limit of 512 is part of the insert, so parallel
   searches cannot pass it together. A key loses its own oldest choices beyond 60, so that it cannot fill the table for all others.
 - The release is kept as Streamline returned it, because its sealed link works only when it is sent back unchanged.
+
+## Magnet links
+
+A release is offered by a search and its size is held against the limit. A magnet link that the caller brings has neither a size nor
+files before its metadata comes from peers, and a call cannot wait for that. So `add_magnet` is behind a setting of its own instead
+of the limit. The list of torrents is read first: it tells a missing built-in client and a member apart before anything is sent,
+finds a torrent that is there already, and after an answer that cannot be read it shows whether the torrent came.

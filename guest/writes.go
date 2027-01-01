@@ -90,7 +90,7 @@ func (h *host) listedTools() ([]map[string]any, error) {
 	write, links := len(h.writesOff()) == 0, cardLinks()
 	for _, tool := range all {
 		name, _ := tool["name"].(string)
-		if !write && !readTools[name] {
+		if !write && !readTools[name] || name == magnetTool && !magnetsOn(h.settings) {
 			continue
 		}
 		meta := map[string]any{}
@@ -145,11 +145,14 @@ func (s *server) internal(r httpRequest) (int, []byte) {
 // checkSettings runs before the extension starts: what it refuses, does not start.
 func checkSettings(settings map[string]json.RawMessage, secrets map[string]string, hosts []string) error {
 	for _, name := range slices.Sorted(maps.Keys(settings)) {
-		if !slices.Contains([]string{"api", "writes", limitSetting, "oauth", "public_url", "oauth_registration", callbacksSetting, "jellyfin", "jellyfin_paths"}, name) {
-			return fmt.Errorf(`unknown extension setting %.40q: there are "api", "writes", "max_release_gb", "oauth", "public_url", "oauth_registration", "oauth_callbacks", "jellyfin" and "jellyfin_paths"`, name)
+		if !slices.Contains([]string{"api", "writes", limitSetting, "oauth", "public_url", "oauth_registration", callbacksSetting, "jellyfin", "jellyfin_paths", magnetSetting}, name) {
+			return fmt.Errorf(`unknown extension setting %.40q: there are "api", "writes", "magnet_links", "max_release_gb", "oauth", "public_url", "oauth_registration", "oauth_callbacks", "jellyfin" and "jellyfin_paths"`, name)
 		}
 	}
 	if _, err := boolSetting(settings, "writes"); err != nil {
+		return err
+	}
+	if _, err := boolSetting(settings, magnetSetting); err != nil {
 		return err
 	}
 	if _, err := releaseLimit(settings); err != nil {

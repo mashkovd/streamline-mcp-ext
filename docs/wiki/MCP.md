@@ -50,6 +50,7 @@ extensions:
   left out. See [Size limit](#size-limit).
 - `settings.oauth`, `public_url`, `oauth_registration` and `oauth_callbacks` are for
   [signing in](#sign-in-for-chatgpt-and-claude), which is off when they are left out.
+- `settings.magnet_links` turns on [magnet links](#magnet-links).
 - `settings.jellyfin` and `jellyfin_paths` are for the [check in Jellyfin](#ready-to-play-in-jellyfin).
 - [Everything together](#everything-together) shows one entry with all of it.
 - Any other setting, a value of another type or an `api` missing in `hosts`
@@ -308,7 +309,7 @@ the tool list only once: reconnect after a change.
 
 | Works with writing off | Needs writing |
 | --- | --- |
-| `search_movie_titles`, `search_series_titles`, `get_series_details`, `download_queue`, `download_status`, `get_playback_status` | `add_movie_to_library`, `add_series_to_library`, `search_movie_releases`, `search_series_releases`, `download_alternatives`, `start_movie_download`, `start_series_download`, `control_download`, `cancel_download`, `replace_download` |
+| `search_movie_titles`, `search_series_titles`, `get_series_details`, `download_queue`, `download_status`, `get_playback_status` | `add_movie_to_library`, `add_series_to_library`, `search_movie_releases`, `search_series_releases`, `download_alternatives`, `start_movie_download`, `start_series_download`, `control_download`, `cancel_download`, `replace_download`, and `add_magnet` where `magnet_links` is on |
 
 The release searches start nothing, but they are not free of effects: each one
 stores choices in the extension's database, may push out older ones, and costs
@@ -317,6 +318,30 @@ writing nothing could be done with their result.
 
 An exact title that you ask for is added to the library without a further question, unmonitored; adding downloads
 nothing. A download starts only after a release was picked.
+
+## Magnet links
+
+`add_magnet` adds a magnet link that you have to Streamline's own torrent client, as "Add torrent" on the
+Torrents page does. It is off unless the settings of the extension say so:
+
+```yaml
+    settings:
+      api: "127.0.0.1:8080"
+      writes: true
+      magnet_links: true
+```
+
+- **The size limit does not hold for it.** A magnet link names no files and no size, so nothing is known before the
+  download starts. That is why the tool has its own switch.
+- It needs both [switches for changes](#switch-writing-on), the API key of an administrator and Streamline's
+  built-in client. With Transmission, qBittorrent or Deluge add the link in that client and give it the category or
+  label `streamline`.
+- The download is not linked to a film or a series. `download_queue` does not list it, and no tool here pauses or
+  cancels it: use the Torrents page. When it has finished, Streamline imports it if it can tell by itself what it is,
+  and asks under Needs attention if not.
+- A link of a torrent that the client has already is told as `already_there`.
+- The tool tells the model to add only a link that you sent yourself. Like `confirm`, that is no proof: a model that
+  is misled by text it has read could add another one.
 
 ## Size limit
 
@@ -330,7 +355,7 @@ offered or started, in GB of 1,000,000,000 bytes. A release of exactly that size
   that was meant in megabytes.
 - It counts for one release, so a season pack needs more than an episode. It does not count what
   several downloads take together.
-- It holds for what is started through this extension. What somebody starts in Streamline's own web interface, or
+- It holds for the releases that are started through this extension, not for [magnet links](#magnet-links). What somebody starts in Streamline's own web interface, or
   Streamline by its automatic searches, is not held back by it, and a download that is already in the queue
   can still be resumed.
 - **It does not look at the free space on the disk.** Before you raise it, see that there is room. Streamline checks
@@ -413,7 +438,7 @@ With writing on:
 
 | Key | What works |
 | --- | --- |
-| full scope, member | everything except `control_download`, `cancel_download` and `replace_download` |
+| full scope, member | everything except `control_download`, `cancel_download`, `replace_download` and `add_magnet` |
 | full scope, administrator | everything |
 | full scope, request-only account | title search, details, queue and status |
 | read-only scope | title search, details, queue and status |

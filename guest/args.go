@@ -33,6 +33,7 @@ var toolHandlers = map[string]func(*host, args) (any, error){
 	"cancel_download":        cancelDownload,
 	"download_alternatives":  downloadAlternatives,
 	"replace_download":       replaceDownload,
+	magnetTool:               addMagnet,
 }
 
 // args holds checked arguments: int64, string or bool.

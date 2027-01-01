@@ -1857,6 +1857,28 @@ def packs(h, hosts):
 
 
 @scenario
+def magnet_links(main, hosts):
+    """A magnet link that the user has, added to Streamline's own client, where that is turned on."""
+    wanted = hashlib.sha1(b'stand magnet').hexdigest()
+    args = {'magnet': f'magnet:?xt=urn:btih:{wanted}&dn=stand', 'confirm': True}
+    a = call(main, 'add_magnet', args, 'admin')
+    check('magnets are off by default: not listed, and refused', 'add_magnet' not in tool_names(main, 'admin') and a.failed and says(a, '^MAGNETS_OFF'), a)
+    a = call(hosts['magnet elsewhere'], 'add_magnet', args, 'admin')
+    check('with another client there is nothing to add it to', a.failed and says(a, '^NO_BUILTIN_CLIENT'), a)
+    h = hosts['magnet']
+    check('turned on: listed', 'add_magnet' in tool_names(h, 'admin'))
+    a = call(h, 'add_magnet', args, 'member')
+    check('a member may not', a.failed and says(a, 'nothing was added.*admin role required'), a)
+    assert h.rest('GET', '/torrents/' + wanted)[0] == 404
+    a = call(h, 'add_magnet', args, 'admin')
+    check('an administrator may: added', a.ok and a.data['status'] == 'added' and a.data['hash'] == wanted, a)
+    check('and the built-in client has it', h.rest('GET', '/torrents/' + wanted)[0] == 200)
+    a = call(h, 'add_magnet', args, 'admin')
+    check('once more: says that it is there already', a.ok and a.data['status'] == 'already_there', a)
+    assert h.rest('DELETE', '/torrents/' + wanted)[0] == 204
+
+
+@scenario
 def built_in_client(_, hosts):
     """Streamline's own client can be asked about one torrent, before the removal and after it."""
     h = hosts['builtin']
@@ -2995,7 +3017,8 @@ def main():
                 'held': {**signs_in, 'secret_files': ['key-2']}, 'public': {**signs_in, 'more': {'oauth': True, 'public_url': 'https://media.example/'}},
                 'oauth trusted': {**signs_in, 'auth': 'mode: trusted-network\n  trusted_networks: ["127.0.0.0/8"]\n  trusted_role: admin'},
                 'moved': signs_in,
-                'builtin': {'builtin': True}, 'jellyfin': {'jellyfin': True}, 'jellyfin host': {'more': {'jellyfin': '127.0.0.1:1'}, 'secret_files': ['jellyfin']},
+                'builtin': {'builtin': True}, 'magnet': {'builtin': True, 'more': {'writes': True, 'magnet_links': True}},
+                'magnet elsewhere': {'more': {'writes': True, 'magnet_links': True}}, 'jellyfin': {'jellyfin': True}, 'jellyfin host': {'more': {'jellyfin': '127.0.0.1:1'}, 'secret_files': ['jellyfin']},
                 **({'readme': {'jellyfin': True, 'secret_files': ['key-1'], 'entry': WHOLE}} if WHOLE else {}),
                 'jellyfin key': {'more': {'jellyfin': '127.0.0.1:1'}, 'hosts': ['127.0.0.1:1']},
                 'no public_url': {'more': {'oauth': True}}, 'public_url http': {'more': {'oauth': True, 'public_url': 'http://media.example'}}}
@@ -3008,10 +3031,10 @@ def main():
             with ThreadPoolExecutor(group) as pool:
                 for name, ready in zip(names, pool.map(Host.wait, [hosts[n] for n in names])):
                     hosts[name].ready = ready
-        for name in ('main', 'trusted', 'defaults', 'oauth', 'registration', 'held', 'public', 'moved', 'oauth trusted', 'jellyfin', 'limit', 'builtin'):
+        for name in ('main', 'trusted', 'defaults', 'oauth', 'registration', 'held', 'public', 'moved', 'oauth trusted', 'jellyfin', 'limit', 'builtin', 'magnet', 'magnet elsewhere'):
             if not hosts[name].ready:
                 sys.exit(f'stand: the extension did not start in the "{name}" server:\n{hosts[name].log()[-2000:]}')
-        for name in ('main', 'defaults', 'oauth', 'registration', 'held', 'public', 'moved', 'jellyfin', 'limit', 'builtin'):
+        for name in ('main', 'defaults', 'oauth', 'registration', 'held', 'public', 'moved', 'jellyfin', 'limit', 'builtin', 'magnet', 'magnet elsewhere'):
             hosts[name].make_keys()
         # Told by the server's own description, not in the way the extension finds it out.
         code, api = hosts['main'].rest('GET', '/openapi.yaml')
@@ -3019,7 +3042,7 @@ def main():
         Host.new = 'can_replace:' in api
         print('NOTE  this Streamline', 'tells can_replace, retryable and the blocked releases' if Host.new else 'is of the kind up to 4.2.0: no can_replace, no retryable, no list of blocked releases')
         for who in hosts['main'].sessions if chosen != [writes_default] else ():
-            for name in ('main', 'oauth', 'registration', 'held', 'public', 'moved', 'jellyfin', 'limit', 'builtin'):
+            for name in ('main', 'oauth', 'registration', 'held', 'public', 'moved', 'jellyfin', 'limit', 'builtin', 'magnet', 'magnet elsewhere'):
                 assert hosts[name].allow(who, True)[0] == 204
         for s in chosen:
             print(f'\n== {s.__name__}', flush=True)

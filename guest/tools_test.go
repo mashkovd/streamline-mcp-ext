@@ -208,6 +208,7 @@ func TestKnownRefusals(t *testing.T) {
 		"PATCH /movies/7": {member, film}, "PATCH /series/7": {member, show},
 		"POST /movies/7/grab": {member, film, "422 grab_rejected this search result has expired; search again to grab it"}, "POST /series/7/episodes/8/grab": {member, show, "422 grab_rejected this search result has expired; search again to grab it"}, "POST /series/7/seasons/8/grab": {member, show, "422 grab_rejected this search result has expired; search again to grab it"},
 		"POST /activity/queue/7/pause": {admin, gone, held}, "POST /activity/queue/7/resume": {admin, gone, held},
+		"POST /torrents":           {admin, "404 no builtin download client configured", "422  download client holds its maximum number of torrents"},
 		"DELETE /activity/queue/7": {admin, gone, "404 delete download record: ent: download_record not found", held},
 		"GET /auth/me":             nil, "POST /movies/7/search": nil, "DELETE /movies/7": nil,
 	} {

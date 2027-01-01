@@ -3,6 +3,14 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+
+- `add_magnet`: adds a magnet link that you have to Streamline's built-in torrent client, for an administrator. It is off unless
+  `magnet_links: true` is set, as the size limit cannot be kept for a magnet link. The download is not linked to a title and
+  `download_queue` does not list it.
+
 ## [0.5.2] - 2026-12-27
 
 ### Added
