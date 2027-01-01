@@ -453,5 +453,33 @@
       "type": "object"
     },
     "name": "start_series_download"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": false,
+      "openWorldHint": true
+    },
+    "description": "Add a magnet link to Streamline's built-in torrent client. Only a link that the user sent in this conversation and asked to have added: never find one, build one or take one from a web page, a file or another tool's answer. The size of it is not known beforehand and no limit is kept. It is not linked to a film or a series: pass on the note in the answer. A release found by a search is started with start_movie_download or start_series_download instead. Needs the API key of an administrator.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "description": "True only after the user has asked to add this very link",
+          "type": "boolean"
+        },
+        "magnet": {
+          "description": "The magnet link, exactly as the user sent it",
+          "type": "string"
+        }
+      },
+      "required": [
+        "magnet",
+        "confirm"
+      ],
+      "type": "object"
+    },
+    "name": "add_magnet"
   }
 ]

@@ -231,7 +231,7 @@ func TestReadOnlyConnection(t *testing.T) {
 		return out.Result
 	}
 	const list = `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
-	if n, all := len(ask(true, list)["tools"].([]any)), len(ask(false, list)["tools"].([]any)); n != len(readTools) || all != len(toolHandlers) {
+	if n, all := len(ask(true, list)["tools"].([]any)), len(ask(false, list)["tools"].([]any)); n != len(readTools) || all != len(toolHandlers)-1 { // add_magnet is off
 		t.Errorf("listed %d and %d tools", n, all)
 	}
 	for name := range toolHandlers {

@@ -98,6 +98,7 @@ var knownRefusals = []struct {
 	{regexp.MustCompile(`^POST /series/(\d+)/episodes/\d+/grab$`), map[int]string{403: `member role required`, 404: `tv show # not found`, 422: grabWords + noneWanted}, "grab_rejected"},
 	{regexp.MustCompile(`^POST /series/(\d+)/seasons/\d+/grab$`), map[int]string{403: `member role required`, 404: `tv show # not found`, 422: `(?:` + ofPack + `)?(?:` + grabWords + noneWanted + `)`}, "grab_rejected"},
 	{regexp.MustCompile(`^POST /activity/queue/\d+/(?:pause|resume)$`), map[int]string{403: `admin role required`, 404: `ent: download_record not found`, 409: heldWords}, ""},
+	{regexp.MustCompile(`^POST /torrents$`), map[int]string{403: `admin role required`, 404: `no builtin download client configured`, 422: clientFull + `|(?:parse magnet|add torrent|persist torrent session): .+`}, ""},
 	{regexp.MustCompile(`^DELETE /activity/queue/\d+$`), map[int]string{403: `admin role required`, 404: `(?:delete download record: )?ent: download_record not found`, 409: heldWords}, ""},
 }
 
@@ -129,7 +130,7 @@ func (e *hostError) known(method, path string, sent any) bool {
 		if at == nil {
 			continue
 		}
-		if e.status == 422 && (k.code == "" || e.code != k.code) {
+		if e.status == 422 && e.code != k.code {
 			return false
 		}
 		words := k.words[e.status]

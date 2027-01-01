@@ -98,6 +98,8 @@ Changes need **both** switches, and both are off by default:
 
 Without them a chat can search titles and read the queue. With them it can also add titles, search releases and start one. Pausing, cancelling and replacing need an administrator's key as well. Reconnect after a change: many clients read the list of tools once.
 
+`magnet_links: true` adds a tool that hands a magnet link of yours to Streamline's built-in torrent client, for an administrator. **The size limit does not hold for it**, see [magnet links](docs/wiki/MCP.md#magnet-links).
+
 An exact title that you ask for is added without a further question, unmonitored; adding downloads nothing. The [guide](docs/wiki/MCP.md#switch-writing-on) lists the tools.
 
 ## Security
