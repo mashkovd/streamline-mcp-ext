@@ -89,3 +89,20 @@ jobs:
             *-*) gh release edit "$TAG" --draft=false --prerelease ;;
             *) gh release edit "$TAG" --draft=false --latest ;;
           esac
+
+  # Tells the home server's repository to look for the release now; it also looks every hour by itself.
+  # The token has "Actions: read and write" there: it can start, cancel and disable workflows, but not change code.
+  # Without the secret this does nothing.
+  notify:
+    needs: release
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      GH_TOKEN: ${{ secrets.MAC_MINI_DISPATCH_TOKEN }}
+    steps:
+      - name: Start the update there
+        if: env.GH_TOKEN != ''
+        continue-on-error: true
+        run: gh workflow run streamline-ext.yml --repo mashkovd/mac-mini-infra --ref main
